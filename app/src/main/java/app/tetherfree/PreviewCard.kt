@@ -13,11 +13,11 @@ import java.util.Date
 
 @Composable
 internal fun PreviewCard(check: Work.Inspected, saved: Map<String, String>, allow: Boolean, select: (SimPreview) -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
     var selected by remember(check) { mutableStateOf(check.sims.singleOrNull { it.data }) }
     Spacer(Modifier.height(12.dp))
     Card {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            check.outcome?.let { Text(stringResource(it), fontWeight = FontWeight.Bold) }
             Text(stringResource(R.string.inspect_title) + " · " + DateFormat.getTimeInstance().format(Date(check.time)),
                 fontWeight = FontWeight.Bold)
             if (check.sims.none { it.data }) ErrorText(stringResource(R.string.inspect_no_data_sim))
@@ -72,22 +72,6 @@ internal fun PreviewCard(check: Work.Inspected, saved: Map<String, String>, allo
                     !wellFormed(type) -> ErrorText(stringResource(R.string.broker_conflict))
                     supportsDun(type) -> Text(stringResource(R.string.no_change))
                     allow && sim.canWrite -> Primary(stringResource(R.string.review_change)) { select(sim) }
-                }
-                if (sim.data && !sim.blocked && !sim.shared) {
-                    var manual by remember(sim) { mutableStateOf(false) }
-                    Secondary(stringResource(R.string.manual_apn)) { manual = true }
-                    if (manual) AlertDialog(
-                        onDismissRequest = { manual = false },
-                        title = { Text(stringResource(R.string.manual_apn)) },
-                        text = { Text(stringResource(R.string.manual_help, sim.slot, address)) },
-                        confirmButton = {
-                            Primary(stringResource(R.string.apn_settings)) {
-                                manual = false
-                                Sys.newApn(context, sim.sub)
-                            }
-                        },
-                        dismissButton = { Secondary(stringResource(R.string.notif_cancel)) { manual = false } }
-                    )
                 }
             }
         }

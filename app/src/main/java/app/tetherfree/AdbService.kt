@@ -26,6 +26,7 @@ class AdbService : Service() {
     private val worker = Executors.newSingleThreadExecutor()
     private val timer = Handler(android.os.Looper.getMainLooper())
     private val expire = Runnable { if (!busy) finish(Work.Cancelled) }
+    private var pairingOperation: Operation? = null
     private var mdns: AdbMdns? = null
     @Volatile private var pairHost: String? = null
     @Volatile private var pairPort: Int = -1
@@ -36,14 +37,19 @@ class AdbService : Service() {
         createChannel()
         getSystemService(NotificationManager::class.java).cancel(RESULT_ID)
         when (intent?.action) {
-            ACTION_PAIR -> waitForCode(null)
+            ACTION_PAIR, ACTION_PAIR_AUTO -> if (!busy) {
+                pairingOperation = if (intent.action == ACTION_PAIR_AUTO) Operation.Auto else Operation.Inspect
+                waitForCode(null)
+            }
+            ACTION_AUTO -> run(R.string.busy_applying) { connectAndRun(Operation.Auto) }
             ACTION_CODE -> {
                 val code = RemoteInput.getResultsFromIntent(intent)
                     ?.getCharSequence(KEY_CODE)?.toString().orEmpty().filter(Char::isDigit)
                 when {
                     busy -> show(working(R.string.busy_working))
+                    pairingOperation == null -> { show(working(R.string.busy_cleaning)); finish(Work.Cancelled) }
                     code.length != 6 -> waitForCode(R.string.err_code_digits)
-                    else -> run(R.string.busy_connecting) { pairThenInspect(code) }
+                    else -> run(R.string.busy_connecting) { pairThenRun(code, checkNotNull(pairingOperation)) }
                 }
             }
             ACTION_INSPECT -> run(R.string.inspect_busy) { connectAndRun(Operation.Inspect) }
@@ -96,7 +102,7 @@ class AdbService : Service() {
         }
     }
 
-    private fun pairThenInspect(code: String) {
+    private fun pairThenRun(code: String, operation: Operation) {
         val endpoint = awaitPairingPort(20_000)
         if (endpoint == null) {
             waitForCode(R.string.err_pair_dialog_not_found)
@@ -120,7 +126,8 @@ class AdbService : Service() {
         val store = Store(this)
         store.paired = true
         stopMdns()
-        connectAndRun(Operation.Inspect)
+        pairingOperation = null
+        connectAndRun(operation)
     }
 
     private fun connectAndRun(op: Operation) {
@@ -146,7 +153,7 @@ class AdbService : Service() {
     private fun executeApnOperation(client: AdbManager, op: Operation): Work {
         val text = when (op) {
             Operation.Inspect -> R.string.inspect_busy
-            is Operation.Apply -> R.string.busy_applying_apn
+            Operation.Auto, is Operation.Apply -> R.string.busy_applying_apn
             Operation.Restore -> R.string.busy_restoring
         }
         WorkState.set(Work.Busy(text))
@@ -154,21 +161,35 @@ class AdbService : Service() {
         val request = BrokerRequest(op)
         request.execute(client, packageName)
         if (!request.complete) throw AdbConnectionError(getString(request.error))
-        if (op != Operation.Inspect) return Work.Done(op == Operation.Restore)
+        if (op != Operation.Inspect && op != Operation.Auto) return Work.Done(op == Operation.Restore)
+        if (op == Operation.Auto) {
+            WorkState.set(Work.Busy(R.string.inspect_busy))
+            show(working(R.string.inspect_busy))
+        }
         val sims = checkNotNull(request.preview)
         val active = sims.singleOrNull { it.data }
         val network = active?.apn?.let { selected ->
             runCatching {
                 // Filter on the device. Discard log history, client addresses and raw dumps.
-                val profiles = client.exec("dumpsys activity service com.android.phone | grep -E '^[[:space:]]*Preferred data profile( from db)?=' | head -c 8192", 7000)
+                fun profiles() = client.exec("dumpsys activity service com.android.phone | grep -E '^[[:space:]]*Preferred data profile( from db)?=' | head -c 8192", 7000)
+                val apn = selected.details["apn"].orEmpty()
+                var profile = profiles()
+                if (op == Operation.Auto && request.outcome != R.string.auto_existing &&
+                    NetworkEvidence.read(apn, selected.row.id, profile, "", "").profile != Profile.PRESENT) {
+                    // Telephony rebuilds the current profile asynchronously after the DB callback.
+                    Thread.sleep(1000)
+                    profile = profiles()
+                }
                 val tether = client.exec("dumpsys tethering | grep -E '^[[:space:]]*Current upstream interface' | head -c 512", 4000)
                 val networks = client.exec("dumpsys connectivity | grep -E '^[[:space:]]*NetworkAgentInfo.*CONNECTED' | head -c 65536", 4000)
                 if (SubscriptionManager.getActiveDataSubscriptionId() == active.sub)
-                    NetworkEvidence.read(selected.details["apn"].orEmpty(), selected.row.id, profiles, tether, networks)
+                    NetworkEvidence.read(apn, selected.row.id, profile, tether, networks)
                 else null
             }.getOrNull()
         }
-        return Work.Inspected(sims, network, System.currentTimeMillis())
+        if (op == Operation.Auto && SubscriptionManager.getActiveDataSubscriptionId() != active?.sub)
+            throw AdbConnectionError(getString(R.string.auto_unverified))
+        return Work.Inspected(sims, network, System.currentTimeMillis(), request.outcome)
     }
 
     private fun closeDebugging(adb: AdbManager) {
@@ -188,6 +209,7 @@ class AdbService : Service() {
     }
 
     private fun finish(result: Work?) {
+        pairingOperation = null
         timer.removeCallbacks(expire)
         stopMdns()
         WorkState.set(result ?: Work.Idle)
@@ -301,6 +323,8 @@ class AdbService : Service() {
         private const val NOTIFY_ID = 7
         private const val RESULT_ID = 8
         private const val KEY_CODE = "code"
+        const val ACTION_AUTO = "app.tetherfree.AUTO"
+        const val ACTION_PAIR_AUTO = "app.tetherfree.PAIR_AUTO"
         const val ACTION_PAIR = "app.tetherfree.PAIR"
         const val ACTION_CODE = "app.tetherfree.CODE"
         const val ACTION_INSPECT = "app.tetherfree.INSPECT"

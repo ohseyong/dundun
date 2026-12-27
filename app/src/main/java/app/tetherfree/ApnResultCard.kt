@@ -112,6 +112,7 @@ private const val EXCELKOSPI_URL = "https://excelkospi.ai/?utm_source=dundun&utm
 
 @StringRes
 private fun modeLabel(mode: String?): Int = when (mode) {
+    "separate" -> R.string.mode_separate
     "copy" -> R.string.mode_copy
     "already" -> R.string.mode_already
     else -> R.string.mode_merge

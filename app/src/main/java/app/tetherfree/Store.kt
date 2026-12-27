@@ -27,8 +27,11 @@ class Store(private val context: Context) {
 
     val appliedAt: Long get() = prefs.getLong("applied_at", 0L)
 
-    internal val legacyResult: Map<String, String> get() = result.takeUnless { it.containsKey("format") }.orEmpty()
-    val canRestore: Boolean get() = ApnJournalStore(context).hasEntries || legacyResult.isNotEmpty()
+    internal val legacyResult: Map<String, String> get() = prefs.all
+        .filterKeys { it.startsWith(LEGACY) }.mapKeys { it.key.removePrefix(LEGACY) }
+        .mapValues { it.value.toString() }.ifEmpty { result.takeUnless { it.containsKey("format") }.orEmpty() }
+    internal val managed get() = ManagedJournalStore(context).hasRecord
+    val canRestore: Boolean get() = managed || ApnJournalStore(context).hasEntries || legacyResult.isNotEmpty()
 
     /** 유심별 결과. 예전 기록(유심 하나, 접두사 없음)은 한 덩어리로 돌려준다. */
     val simResults: List<Map<String, String>>
@@ -40,23 +43,26 @@ class Store(private val context: Context) {
         }
 
     fun saveResult(values: Map<String, String>) {
-        prefs.edit().apply {
+        val previous = legacyResult
+        check(prefs.edit().apply {
+            previous.forEach { (k, v) -> putString(LEGACY + k, v) }
             prefs.all.keys.filter { it.startsWith(PREFIX) }.forEach { remove(it) }
             remove("applied")
             putLong("applied_at", System.currentTimeMillis())
             values.filterKeys { it != "status" }.forEach { (k, v) -> putString(PREFIX + k, v) }
-        }.apply()
+        }.commit())
     }
 
     fun clearResult() {
         check(prefs.edit().apply {
-            prefs.all.keys.filter { it.startsWith(PREFIX) }.forEach { remove(it) }
+            prefs.all.keys.filter { it.startsWith(PREFIX) || it.startsWith(LEGACY) }.forEach { remove(it) }
             remove("applied")
             remove("applied_at")
         }.commit())
     }
 
     companion object {
+        private const val LEGACY = "legacy_"
         private const val PREFIX = "r_"
     }
 }
@@ -71,7 +77,7 @@ internal sealed interface Work {
     data class Failed(val message: String) : Work
     data object Cancelled : Work
     data class Inspected(
-        val sims: List<SimPreview>, val network: NetworkEvidence?, val time: Long,
+        val sims: List<SimPreview>, val network: NetworkEvidence?, val time: Long, @param:StringRes val outcome: Int? = null,
     ) : Work
 }
 

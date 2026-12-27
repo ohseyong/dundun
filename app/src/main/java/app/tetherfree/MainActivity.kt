@@ -67,21 +67,30 @@ private fun Home(tick: Int) {
     val busy = work is Work.Busy || work is Work.WaitingCode
 
     var notice by remember { mutableStateOf<Int?>(null) }
-    // 설정 화면에 다녀오면 안내는 지운다. 상태는 위에서 다시 읽는다.
-    LaunchedEffect(tick) { notice = null }
+    var pairingAction by remember { mutableStateOf(AdbService.ACTION_PAIR) }
+    var autoDeadline by remember { mutableStateOf<Long?>(null) }
+    // Consume the request on the first return from Settings. Never persist consent across launches.
+    LaunchedEffect(tick) {
+        notice = null
+        val until = autoDeadline ?: return@LaunchedEffect
+        autoDeadline = null
+        if (!busy && paired && wdOn == true && android.os.SystemClock.elapsedRealtime() <= until)
+            AdbService.start(context, AdbService.ACTION_AUTO)
+    }
     val notifyPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
-            AdbService.start(context, AdbService.ACTION_PAIR)
+            AdbService.start(context, pairingAction)
             Sys.openWirelessDebugging(context)
         } else {
             notice = R.string.notice_notifications
         }
     }
-    fun startPairing() {
+    fun startPairing(auto: Boolean) {
+        pairingAction = if (auto) AdbService.ACTION_PAIR_AUTO else AdbService.ACTION_PAIR
         notice = null
         val granted = context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         if (granted) {
-            AdbService.start(context, AdbService.ACTION_PAIR)
+            AdbService.start(context, pairingAction)
             Sys.openWirelessDebugging(context)
         } else {
             notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -90,8 +99,13 @@ private fun Home(tick: Int) {
     fun runWithDebugging(action: String, sub: Int = -1) {
         notice = null
         if (wdOn == false) {
-            notice = R.string.notice_turn_on_debugging
-            Sys.openWirelessDebugging(context)
+            if (action == AdbService.ACTION_AUTO) {
+                autoDeadline = android.os.SystemClock.elapsedRealtime() + 120_000
+            } else notice = R.string.notice_turn_on_debugging
+            if (!Sys.openWirelessDebugging(context)) {
+                autoDeadline = null
+                notice = R.string.notice_turn_on_debugging
+            }
         } else {
             AdbService.start(context, action, sub)
         }
@@ -117,15 +131,16 @@ private fun Home(tick: Int) {
             ErrorText(stringResource(R.string.no_shell))
         } else if (paired) {
             if (!busy) {
-                Primary(stringResource(R.string.inspect_button)) { runWithDebugging(AdbService.ACTION_INSPECT) }
+                Primary(stringResource(R.string.auto_button)) { runWithDebugging(AdbService.ACTION_AUTO) }
+                Secondary(stringResource(R.string.inspect_button)) { runWithDebugging(AdbService.ACTION_INSPECT) }
             }
             (work as? Work.Busy)?.let { Status(stringResource(it.text), busy = true) }
-            if (current != null) {
-                PreviewCard(current, store.result, !legacy) { confirm = it }
-            }
             if (!busy && canRestore) {
                 Spacer(Modifier.height(8.dp))
                 Secondary(stringResource(R.string.restore_button)) { restore = true }
+            }
+            if (current != null) {
+                PreviewCard(current, store.result, !legacy && !store.managed) { confirm = it }
             }
             if (confirm != null || restore) {
                 val target = confirm
@@ -163,7 +178,7 @@ private fun Home(tick: Int) {
             if (paired) Secondary(stringResource(R.string.done_hotspot)) { Sys.openHotspot(context) }
             Spacer(Modifier.height(12.dp))
         }
-        if (legacy) {
+        if (legacy && !store.managed) {
             Text(stringResource(R.string.broker_restore_legacy_first), color = MaterialTheme.colorScheme.onBackground)
             Spacer(Modifier.height(12.dp))
         }
@@ -206,7 +221,10 @@ private fun Home(tick: Int) {
                             Secondary(stringResource(R.string.step3_reopen)) { Sys.openWirelessDebugging(context) }
                         }
                         is Work.Busy -> Status(stringResource(w.text), busy = true)
-                        else -> Primary(stringResource(R.string.step3_button)) { startPairing() }
+                        else -> {
+                            Primary(stringResource(R.string.pair_auto)) { startPairing(true) }
+                            Secondary(stringResource(R.string.pair_inspect)) { startPairing(false) }
+                        }
                     }
                 }
             }

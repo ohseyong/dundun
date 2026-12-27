@@ -36,13 +36,6 @@ object Sys {
     fun openWirelessDebugging(context: Context) = launch(context,
         Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).putExtra(FRAGMENT_ARG_KEY, "toggle_adb_wireless"))
 
-    fun newApn(context: Context, sub: Int) {
-        val intent = Intent(Intent.ACTION_INSERT, android.provider.Telephony.Carriers.CONTENT_URI)
-            .setPackage("com.android.settings")
-            .putExtra(android.telephony.SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, sub)
-        if (!launch(context, intent)) openApns(context, sub)
-    }
-
     fun openApns(context: Context, sub: Int = -1) {
         val intent = Intent(Settings.ACTION_APN_SETTINGS)
         if (sub >= 0) intent.putExtra(android.telephony.SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, sub)

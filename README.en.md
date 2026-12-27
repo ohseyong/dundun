@@ -14,9 +14,10 @@ The name comes from `dun`, the APN type it adds.
 
 The per-SIM result screenshot uses sample data.
 
-## 1.6.0 release candidate
+## 1.6.0-rc2 release candidate
 
-- Pairing only reads settings. Changes require SIM selection and explicit approval.
+- Auto apply checks the active data SIM, applies the APN change and reads the system profile and tethering route. A read-only option is also available.
+- For Samsung Android 16+ on SKT (45005), the app can create and select a separate APN when the preferred address is `5g.sktelecom.com` with `default,supl,rcs` and optional `dun`. This follows a [Fold8 field report](https://github.com/naijun0403/DunUnlocker/issues/15#issuecomment-6607856704). It stops if carrier identity, protocols, custom fields or duplicate checks make creation unsafe.
 - Stored types, the system preferred profile and live upstream are separate observations. Missing or ambiguous data stays unknown.
 - Hotspot data may still count on SKT Galaxy Z Fold8. Carrier limits and terms apply.
 - Live route checks require concurrent wireless debugging and tethering. A Wi-Fi upstream cannot establish cellular usage.
@@ -31,10 +32,10 @@ Installation requires Android 13 or newer. This candidate enables checks and cha
 
 1. Turn on Developer options. Tap [Open About phone] in the app, then tap Build number 7 times.
 2. Turn on Wireless debugging. Tap [Open Wireless debugging], switch it on, and tap Allow if asked. You need Wi-Fi, but it doesn't need internet.
-3. Tap [Start code entry] and open "Pair device with pairing code". Type the 6 digits into the notification at the top.
-4. Review the selected SIM and change. Enable wireless debugging again if asked and return to confirm. Completing a check may disconnect other debugging sessions.
+3. For first use, tap [Pair and auto apply], open "Pair device with pairing code" and enter the six digits in the notification. The app continues automatically.
+4. If already paired, tap [Auto apply to data SIM]. If Settings opens, enable wireless debugging and return within two minutes. Closing debugging may disconnect other sessions.
 
-Use Check SIMs and tethering to refresh. Check data usage separately with your carrier. Only add manual APNs in Settings using carrier-provided values. DunDun cannot undo manual entries.
+Use Check SIMs and tethering to refresh. Check usage separately with your carrier. Restore original switches back to the previous APN and removes the new entry only if its identity and contents match the creation record. It also checks and restores earlier edits.
 
 <details>
 <summary>Step-by-step screenshots (11)</summary>
@@ -75,7 +76,7 @@ The active data SIM is preselected. Shared or ambiguous APNs are protected. Rest
 
 ## Checking the APN
 
-Find the current APN in Settings → Connections → Mobile networks → Access Point Names. DunDun lists the APN name and type recorded for each SIM. Starting with 1.5.2, DunDun changes the existing APN type in place. Android interprets a blank type and `*` as supporting multiple uses, so they are preserved.
+Find the current APN in Settings → Connections → Mobile networks → Access Point Names. DunDun lists the APN name and type recorded for each SIM. Outside the separate APN path, DunDun edits the existing type in place. Android interprets a blank type and `*` as supporting multiple uses, so they are preserved.
 
 ## Also
 

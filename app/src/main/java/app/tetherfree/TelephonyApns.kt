@@ -1,6 +1,9 @@
 package app.tetherfree
 
+import android.content.ContentUris
 import android.content.ContentValues
+import android.telephony.SubscriptionManager
+import android.telephony.TelephonyManager
 import android.content.Context
 import android.database.DatabaseUtils
 import android.net.Uri
@@ -8,7 +11,7 @@ import android.os.Bundle
 import android.provider.Telephony
 import java.security.MessageDigest
 
-internal class TelephonyApns(context: Context) : ApnRows {
+internal class TelephonyApns(private val context: Context) : ApnRows, ManagedRows {
     private val resolver = context.contentResolver
     private val carriers = Telephony.Carriers.CONTENT_URI
 
@@ -57,21 +60,101 @@ internal class TelephonyApns(context: Context) : ApnRows {
 
     fun row(id: Long): ContentValues? = query(carriers, "_id=?", arrayOf(id.toString())).singleOrNull()
 
-    fun preferredId(sub: Int): Long? = query(preferredUri(sub), columns = arrayOf("_id"))
+    override fun preferredId(sub: Int): Long? = query(preferredUri(sub), columns = arrayOf("_id"))
         .singleOrNull()?.getAsLong("_id")
 
-    fun setPreferred(sub: Int, id: Long?) {
+    override fun setPreferred(sub: Int, id: Long?) {
         resolver.update(preferredUri(sub), ContentValues().apply { put("apn_id", id ?: -1L) }, null, null)
         check(preferredId(sub) == id)
+    }
+
+    fun phone(sub: Int): TelephonyManager =
+        context.getSystemService(TelephonyManager::class.java).createForSubscriptionId(sub)
+
+    override fun checkOwner(record: ManagedRecord, applying: Boolean) {
+        val sim = phone(record.sub)
+        check(sim.simOperator == "45005" && sim.simSpecificCarrierId == record.carrier)
+        val active = context.getSystemService(SubscriptionManager::class.java)
+            .activeSubscriptionInfoList.orEmpty().map { it.subscriptionId }
+        check(record.sub in active && read(record.original.id) == record.original)
+        val owned = forSub(record.sub).map { it.getAsLong("_id") }
+        check(record.original.id in owned)
+        val target = record.created?.id
+        if (applying && target != null) check(target in owned)
+        for (other in active.filter { it != record.sub }) {
+            check(forSub(other).none {
+                val id = it.getAsLong("_id")
+                id == record.original.id || id == target
+            })
+            if (target != null) check(preferredId(other) != target)
+        }
+        if (applying) check(SubscriptionManager.getActiveDataSubscriptionId() == record.sub)
+    }
+
+    override fun insertSeparate(record: ManagedRecord): Long {
+        val original = checkNotNull(row(record.original.id))
+        check(snapshot(original) == record.original && original.getAsString("apn") == SKT_5G)
+        val roaming = original.getAsString("roaming_protocol")
+        val custom = listOf("mvno_type", "user", "password", "proxy", "port", "mmsc", "mmsproxy", "mmsport")
+            .any { !original.getAsString(it).isNullOrEmpty() }
+        if (custom || original.getAsString("numeric") != "45005" || original.getAsString("protocol") != "IPV4V6" ||
+            roaming !in setOf("IP", "IPV6", "IPV4V6")) throw SeparatePrecondition(R.string.separate_source)
+        // Android may merge a conflicting insert even if it returns no URI. Names and
+        // APN types are not unique keys. Reserve the carrier-ID-only entry exclusively.
+        val duplicate = query(carriers, "apn=?", arrayOf(SKT_5G)).any {
+            it.getAsString("numeric").isNullOrEmpty() || it.getAsString("name") == record.name
+        }
+        if (duplicate) throw SeparatePrecondition(R.string.separate_duplicate)
+        val values = ContentValues().apply {
+            put("name", record.name)
+            put("apn", SKT_5G)
+            put("type", SKT_TYPES)
+            put("mcc", "450")
+            put("mnc", "05")
+            put("carrier_id", record.carrier)
+            put("sub_id", record.sub)
+            put("protocol", "IPV4V6")
+            put("roaming_protocol", roaming)
+            put("authtype", 0)
+            put("user_visible", 1)
+            put("current", 1)
+            put("always_on", 1)
+        }
+        checkOwner(record, true)
+        check(preferredId(record.sub) == record.original.id)
+        return ContentUris.parseId(checkNotNull(resolver.insert(carriers, values)))
+    }
+
+    override fun findSeparate(record: ManagedRecord): ApnRow? {
+        val matches = query(carriers, "name=?", arrayOf(record.name))
+        if (matches.isEmpty()) {
+            check(record.created == null || read(record.created.id) == null)
+            return null
+        }
+        val values = matches.single()
+        check(values.getAsString("apn") == SKT_5G && values.getAsInteger("sub_id") == record.sub &&
+            values.getAsInteger("carrier_id") == record.carrier && values.getAsString("numeric").isNullOrEmpty() &&
+            values.getAsString("protocol") == "IPV4V6" && values.getAsInteger("carrier_enabled") == 1 &&
+            values.getAsInteger("edited") in setOf(1, 4))
+        return snapshot(values, MANAGED_FIELDS)
+    }
+
+    override fun removeSeparate(record: ManagedRecord, expected: ApnRow) {
+        val item = checkNotNull(row(expected.id))
+        check(item.getAsString("name") == record.name && expected == record.created &&
+            expected.id != record.original.id && snapshot(item, MANAGED_FIELDS) == expected)
+        val (where, args) = guard(item, MANAGED_FIELDS)
+        check(preferredId(record.sub) == record.original.id)
+        check(resolver.delete(carriers, where, args) == 1)
     }
 
     fun belongsTo(sub: Int, id: Long) = forSub(sub).any { it.getAsLong("_id") == id }
 
     private fun forSub(sub: Int) = query(Uri.withAppendedPath(Telephony.Carriers.SIM_APN_URI, sub.toString()))
 
-    private fun guard(row: ContentValues): Pair<String, Array<String>> {
+    private fun guard(row: ContentValues, fields: List<String> = IDENTITY_FIELDS): Pair<String, Array<String>> {
         val args = mutableListOf<String>()
-        val where = (listOf("_id", "type", "edited") + IDENTITY_FIELDS).filter(row::containsKey).joinToString(" AND ") { column ->
+        val where = (listOf("_id", "type", "edited") + fields).filter(row::containsKey).joinToString(" AND ") { column ->
             val value = row.getAsString(column)
             if (value == null) "$column IS NULL" else {
                 args.add(value)
@@ -94,9 +177,9 @@ internal class TelephonyApns(context: Context) : ApnRows {
         }
     }
 
-    private fun snapshot(values: ContentValues): ApnRow {
+    private fun snapshot(values: ContentValues, fields: List<String> = IDENTITY_FIELDS): ApnRow {
         val digest = MessageDigest.getInstance("SHA-256")
-        val identity = IDENTITY_FIELDS.joinToString("|") { key ->
+        val identity = fields.joinToString("|") { key ->
             val value = values.getAsString(key)
             if (value == null) "-" else "${value.length}:$value"
         }
@@ -112,6 +195,12 @@ internal class TelephonyApns(context: Context) : ApnRows {
             "name", "apn", "numeric", "mcc", "mnc", "carrier_id", "sub_id", "profile_id", "apn_set_id", "owned_by",
             "mvno_type", "mvno_match_data", "user", "password", "authtype", "protocol", "roaming_protocol", "carrier_enabled",
             "proxy", "port", "mmsc", "mmsproxy", "mmsport", "network_type_bitmask",
+        )
+        // Preserve hashes for existing in-place backups. Newly created rows use a stricter guard.
+        private val MANAGED_FIELDS = IDENTITY_FIELDS + listOf(
+            "user_editable", "user_visible", "always_on", "server", "bearer", "bearer_bitmask",
+            "mtu", "mtu_v4", "mtu_v6", "modem_cognitive", "lingering_network_type_bitmask",
+            "infrastructure_bitmask", "esim_bootstrap_provisioning", "max_conns", "wait_time", "max_conns_time",
         )
     }
 }

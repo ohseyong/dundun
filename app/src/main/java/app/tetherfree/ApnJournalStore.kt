@@ -37,3 +37,29 @@ internal class ApnJournalStore(context: Context) : ApnJournal {
         check(prefs.edit().remove(id.toString()).commit())
     }
 }
+
+internal class ManagedJournalStore(context: Context) : ManagedJournal {
+    private val prefs = context.applicationContext.getSharedPreferences("managed_apn", Context.MODE_PRIVATE)
+    val hasRecord get() = prefs.contains("selection")
+
+    override var record: ManagedRecord?
+        get() {
+            val saved = JSONObject(prefs.getString("selection", null) ?: return null)
+            return ManagedRecord(saved.getInt("sub"), saved.getInt("carrier"),
+                saved.getJSONObject("original").toRow(), saved.getString("name"),
+                saved.optJSONObject("created")?.toRow())
+        }
+        set(value) {
+            val encoded = value?.let {
+                JSONObject().put("sub", it.sub).put("carrier", it.carrier).put("name", it.name)
+                    .put("original", it.original.encode()).put("created", it.created?.encode()).toString()
+            }
+            check(prefs.edit().putString("selection", encoded).commit())
+        }
+
+    private fun ApnRow.encode() = JSONObject().put("id", id).put("hash", identity)
+        .put("type", type).put("edited", edited)
+
+    private fun JSONObject.toRow() = ApnRow(getLong("id"), getString("hash"),
+        getString("type"), if (isNull("edited")) null else getInt("edited"))
+}
