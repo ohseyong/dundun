@@ -15,7 +15,12 @@ class Store(private val context: Context) {
         get() = prefs.getBoolean("paired", false)
         set(v) = prefs.edit().putBoolean("paired", v).apply()
 
+    // A previous opt-in for metadata checks is not consent to download or install.
     var autoUpdate: Boolean
+        get() = prefs.getBoolean("install_stable_updates", false)
+        set(v) = prefs.edit().putBoolean("install_stable_updates", v).apply()
+
+    var checkUpdates: Boolean
         get() = prefs.getBoolean("check_updates", false)
         set(v) = prefs.edit().putBoolean("check_updates", v).apply()
 
@@ -70,6 +75,7 @@ class Store(private val context: Context) {
 /** 백그라운드 작업 상태. 화면과 알림이 같이 본다. */
 internal sealed interface Work {
     data object Idle : Work
+    data object WaitingDebug : Work
     /** 페어링 알림을 띄워 두고 코드를 기다리는 중. ready 는 페어링 화면을 찾았는지. */
     data class WaitingCode(val ready: Boolean, @param:StringRes val error: Int? = null) : Work
     data class Busy(@param:StringRes val text: Int) : Work
@@ -77,7 +83,8 @@ internal sealed interface Work {
     data class Failed(val message: String) : Work
     data object Cancelled : Work
     data class Inspected(
-        val sims: List<SimPreview>, val network: NetworkEvidence?, val time: Long, @param:StringRes val outcome: Int? = null,
+        val sims: List<SimPreview>, val network: NetworkEvidence?, val time: Long,
+        @param:StringRes val outcome: Int? = null, @param:StringRes val problem: Int? = null,
     ) : Work
 }
 

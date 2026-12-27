@@ -7,6 +7,7 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.provider.Settings
+import android.os.Bundle
 
 /** 시스템 상태 읽기와 설정 화면 이동. */
 object Sys {
@@ -28,13 +29,17 @@ object Sys {
         return cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
     }
 
+    private fun settingsAt(action: String, key: String) = Intent(action)
+        .putExtra(FRAGMENT_ARG_KEY, key)
+        .putExtra(":settings:show_fragment_args", Bundle().apply { putString(FRAGMENT_ARG_KEY, key) })
+
     /** 휴대전화 정보 화면을 열고 '소프트웨어 정보'를 강조한다. */
     fun openSoftwareInfo(context: Context) = launch(context,
-        Intent(Settings.ACTION_DEVICE_INFO_SETTINGS).putExtra(FRAGMENT_ARG_KEY, "software_info"))
+        settingsAt(Settings.ACTION_DEVICE_INFO_SETTINGS, "software_info"))
 
     /** 개발자 옵션을 열고 '무선 디버깅' 줄을 강조한다. */
     fun openWirelessDebugging(context: Context) = launch(context,
-        Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).putExtra(FRAGMENT_ARG_KEY, "toggle_adb_wireless"))
+        settingsAt(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS, "toggle_adb_wireless"))
 
     fun openApns(context: Context, sub: Int = -1) {
         val intent = Intent(Settings.ACTION_APN_SETTINGS)

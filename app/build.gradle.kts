@@ -15,8 +15,8 @@ android {
         // am instrument --no-restart 는 안드로이드 13부터 있다.
         minSdk = 33
         targetSdk = 36
-        versionCode = 15
-        versionName = "1.6.0-rc2"
+        versionCode = 16
+        versionName = "1.6.0-rc3"
         // 삼성 갤럭시는 모두 arm64 다.
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -73,6 +73,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.compose.ui:ui")
+    implementation("androidx.work:work-runtime-ktx:2.10.3")
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.2")
     implementation("androidx.core:core-ktx:1.16.0")

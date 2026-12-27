@@ -1,122 +1,147 @@
 package app.tetherfree
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-internal enum class StepState { Done, Current, Waiting }
-
 @Composable
-internal fun Card(content: @Composable () -> Unit) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp)),
-    ) { content() }
-}
-
-@Composable
-internal fun Divider() = HorizontalDivider(Modifier.padding(start = 60.dp), color = MaterialTheme.colorScheme.outlineVariant)
-
-@Composable
-internal fun Step(number: Int, title: String, body: String, state: StepState, action: @Composable () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 18.dp)) {
-        // 번호 칸은 28dp 고정, 글은 모두 같은 왼쪽 선에서 시작한다.
-        Box(
-            Modifier.size(28.dp).then(
-                when (state) {
-                    StepState.Done -> Modifier.background(scheme.primary, CircleShape)
-                    StepState.Current -> Modifier.border(1.5.dp, scheme.primary, CircleShape)
-                    StepState.Waiting -> Modifier.border(1.dp, scheme.outlineVariant, CircleShape)
-                }
-            ),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (state == StepState.Done) {
-                Icon(Icons.Rounded.Check, null, tint = scheme.onPrimary, modifier = Modifier.size(18.dp))
-            } else {
-                Text(
-                    number.toString(), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                    color = if (state == StepState.Current) scheme.primary else scheme.onSurfaceVariant,
-                )
+internal fun TopBar(title: String, home: Boolean, action: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (home) {
+            Box(Modifier.size(36.dp).background(Color(0xFF315FE3), RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ic_notify), null, tint = Color.White, modifier = Modifier.size(26.dp))
             }
+            Spacer(Modifier.width(10.dp))
+        } else IconButton(onClick = action) {
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.go_back))
         }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f).padding(top = 3.dp)) {
-            Text(
-                title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                color = if (state == StepState.Waiting) scheme.onSurfaceVariant else scheme.onSurface,
-            )
-            if (state == StepState.Current) {
-                Spacer(Modifier.height(4.dp))
-                Text(body, fontSize = 14.sp, lineHeight = 20.sp, color = scheme.onSurfaceVariant)
-                Spacer(Modifier.height(12.dp))
-                action()
-            }
+        Text(title, Modifier.weight(1f), fontSize = 23.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
+        if (home) IconButton(onClick = action) {
+            Icon(Icons.Rounded.Settings, stringResource(R.string.app_settings), tint = colors.onSurface)
         }
     }
 }
 
 @Composable
+internal fun Card(content: @Composable ColumnScope.() -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
+        Column(content = content)
+    }
+}
+
+@Composable
+internal fun Panel(content: @Composable ColumnScope.() -> Unit) {
+    Card { Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content) }
+}
+
+@Composable
+internal fun Heading(text: String) {
+    Text(text, fontSize = 21.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold)
+}
+
+@Composable
+internal fun Hint(text: String) {
+    Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, lineHeight = 21.sp)
+}
+
+@Composable
+internal fun Section(text: String) {
+    Text(text, Modifier.padding(start = 4.dp, top = 6.dp), fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+internal fun Guide(step: Int, title: String, content: @Composable ColumnScope.() -> Unit) {
+    Panel {
+        Text(stringResource(R.string.guide_step, step), color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            repeat(3) { i ->
+                Spacer(Modifier.weight(1f).height(5.dp).background(
+                    if (i < step) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                    CircleShape))
+            }
+        }
+        Heading(title)
+        content()
+    }
+}
+
+@Composable
+internal fun Instruction(index: Int, text: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val primary = MaterialTheme.colorScheme.primary
+        Box(Modifier.sizeIn(minWidth = 24.dp, minHeight = 24.dp).background(primary.copy(alpha = .12f), CircleShape),
+            contentAlignment = Alignment.Center) {
+            Text(index.toString(), color = primary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        }
+        Text(text, Modifier.weight(1f), fontSize = 15.sp, lineHeight = 23.sp)
+    }
+}
+
+@Composable
+internal fun MenuItem(text: String, icon: ImageVector? = null, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+        .heightIn(min = 56.dp).padding(horizontal = 18.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (icon == null) Icon(painterResource(R.drawable.ic_notify), null, tint = MaterialTheme.colorScheme.primary)
+        else Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+        Text(text, Modifier.weight(1f), fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+internal fun Divider() = HorizontalDivider(Modifier.padding(start = 54.dp), color = MaterialTheme.colorScheme.outlineVariant)
+
+@Composable
 internal fun Primary(text: String, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-    ) { Text(text, fontSize = 15.sp, fontWeight = FontWeight.Medium) }
+    Button(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+        shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(12.dp)) {
+        Text(text, fontSize = 16.sp, lineHeight = 22.sp, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold)
+    }
 }
 
 @Composable
 internal fun Secondary(text: String, onClick: () -> Unit) {
-    OutlinedButton(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-    ) { Text(text, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface) }
+    val scheme = MaterialTheme.colorScheme
+    Button(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = scheme.primary.copy(alpha = .105f), contentColor = scheme.primary),
+        shape = RoundedCornerShape(14.dp), contentPadding = PaddingValues(12.dp)) {
+        Text(text, fontSize = 15.sp, lineHeight = 22.sp, textAlign = TextAlign.Center, fontWeight = FontWeight.SemiBold)
+    }
 }
 
 @Composable
 internal fun Status(text: String, busy: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+        if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
         Text(text, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
     }
 }
 
 @Composable
 internal fun ErrorText(text: String) {
-    Text(text, fontSize = 14.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp))
+    Text(text, fontSize = 14.sp, lineHeight = 21.sp, color = MaterialTheme.colorScheme.error)
 }

@@ -14,7 +14,7 @@ The name comes from `dun`, the APN type it adds.
 
 The per-SIM result screenshot uses sample data.
 
-## 1.6.0-rc2 release candidate
+## 1.6.0-rc3 release candidate
 
 - Auto apply checks the active data SIM, applies the APN change and reads the system profile and tethering route. A read-only option is also available.
 - For Samsung Android 16+ on SKT (45005), the app can create and select a separate APN when the preferred address is `5g.sktelecom.com` with `default,supl,rcs` and optional `dun`. This follows a [Fold8 field report](https://github.com/naijun0403/DunUnlocker/issues/15#issuecomment-6607856704). It stops if carrier identity, protocols, custom fields or duplicate checks make creation unsafe.
@@ -30,12 +30,11 @@ Installation requires Android 13 or newer. This candidate enables checks and cha
 
 ## How to use
 
-1. Turn on Developer options. Tap [Open About phone] in the app, then tap Build number 7 times.
-2. Turn on Wireless debugging. Tap [Open Wireless debugging], switch it on, and tap Allow if asked. You need Wi-Fi, but it doesn't need internet.
-3. For first use, tap [Pair and auto apply], open "Pair device with pairing code" and enter the six digits in the notification. The app continues automatically.
-4. If already paired, tap [Auto apply to data SIM]. If Settings opens, enable wireless debugging and return within two minutes. Closing debugging may disconnect other sessions.
+1. The app shows the next required step. Enable Developer options by tapping Build number seven times in About phone. Connect to Wi-Fi.
+2. Tap [Pair and auto apply] and allow notifications. Enable Wireless debugging and tap its label. Open “Pair device with pairing code” and keep it open. Enter the six digits in the DunDun notification. You can also choose to pair and check only.
+3. If already paired, tap [Auto apply to data SIM]. With notifications enabled, turn on Wireless debugging within two minutes to start automatically. Cancel from the notification while waiting. Otherwise return to the app after enabling debugging. The app turns debugging off at the end, which may disconnect other sessions.
 
-Use Check SIMs and tethering to refresh. Check usage separately with your carrier. Restore original switches back to the previous APN and removes the new entry only if its identity and contents match the creation record. It also checks and restores earlier edits.
+Use Check SIMs and tethering for current status. Saved records are historical. Restore original switches back to the previous APN and removes the new entry only if its identity and contents match the creation record. It also checks and restores earlier edits.
 
 <details>
 <summary>Step-by-step screenshots (11)</summary>
@@ -81,22 +80,24 @@ Find the current APN in Settings → Connections → Mobile networks → Access 
 ## Also
 
 - The app shows the last recorded APN result.
-- Optional version checks use GitHub. Installation is manual from Releases.
+- In App settings, opt in to automatic updates on launch and daily from GitHub stable releases. Android may ask for installation permission or confirmation. The previous check-only preference never enables installation.
 - New diagnostic messages use English or Korean. Other locales fall back to English.
 
 ## Safety
 
 - All the code is in this repo. Read it or build it yourself.
-- There is no server behind it and no ads or analytics in it. The only thing the app talks to online is GitHub, when it checks for a new version.
+- There is no server behind it and no ads or analytics in it. The only thing the app talks to online is GitHub, for release checks and APK downloads.
 - The app attempts to turn wireless debugging off after the operation. Turn it off in Settings if the app cannot confirm it.
 - Restore before uninstalling or clearing data. Earlier APN copies with insufficient ownership information will not be deleted.
 - Updates only install if signed with the same key. The signing certificate SHA-256 is `4B:4B:E3:6B:A7:5E:D7:EA:5D:86:2D:23:8D:FC:C0:7A:10:0E:57:5C:19:49:75:05:D1:12:55:F9:17:F0:C1:66`. Check a downloaded APK with `apksigner verify --print-certs dundun-*.apk`; each release also lists the APK's SHA-256.
 
-These are all the permissions it asks for.
+Main permissions and their uses follow.
 
 | Permission | Used for |
 |---|---|
-| Internet | Optional GitHub version checks and local wireless debugging |
+| Internet | GitHub release checks and APK downloads, local wireless debugging |
+| App installation and self-update | Optional installs after digest, package, signer and version checks |
+| Boot completed and wake lock | WorkManager scheduling and execution |
 | Network and Wi-Fi state | Check the Wi-Fi connection |
 | Wi-Fi multicast | Find the wireless debugging address on the phone |
 | Notifications | Pairing input and results |

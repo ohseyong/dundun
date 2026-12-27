@@ -112,7 +112,13 @@ class ApnBroker : Instrumentation() {
                             check(selected.preferred && carrier >= 0 && supportedSource(selected.row.type))
                             request.error = R.string.separate_failed
                             val target = try {
-                                managed.apply(sub, carrier, selected.row)
+                                managed.apply(sub, carrier, selected.row) { stage ->
+                                    request.error = when (stage) {
+                                        ManagedApn.Stage.OWNER -> R.string.separate_owner
+                                        ManagedApn.Stage.INSERT -> R.string.separate_insert
+                                        ManagedApn.Stage.SELECT -> R.string.separate_select
+                                    }
+                                }
                             } catch (failure: Exception) {
                                 if (journal.hasRecord) request.error = R.string.separate_pending
                                 throw failure
@@ -134,6 +140,7 @@ class ApnBroker : Instrumentation() {
                             recovery.apply(selected.row, sub)
                         }
                     }
+                    request.error = R.string.auto_unverified
                     if (request.outcome != R.string.auto_existing) {
                         val result = Bundle()
                         rows.describe(selected, changed, result)
@@ -176,6 +183,11 @@ class ApnBroker : Instrumentation() {
         } catch (_: Exception) {
             // Return only the operation-specific message. Provider exceptions may include row data.
         } finally {
+            // Keep the failure as the primary result. A fresh read here saves a second debugging trip.
+            if (!request.complete && request.operation == Operation.Auto && automation != null) {
+                request.outcome = null
+                request.preview = runCatching { preview(TelephonyApns(targetContext)) }.getOrNull()
+            }
             runCatching { automation?.dropShellPermissionIdentity() }
             finish(0, Bundle())
         }

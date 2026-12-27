@@ -26,6 +26,19 @@ class AdbService : Service() {
     private val worker = Executors.newSingleThreadExecutor()
     private val timer = Handler(android.os.Looper.getMainLooper())
     private val expire = Runnable { if (!busy) finish(Work.Cancelled) }
+    // A user-initiated, visible, cancellable wait. Never resume this after process death.
+    private var deadline = 0L
+    private val awaitDebug = object : Runnable {
+        override fun run() {
+            if (WorkState.flow.value != Work.WaitingDebug) return
+            when {
+                SystemClock.elapsedRealtime() >= deadline || !Store(this@AdbService).paired -> finish(Work.Cancelled)
+                Sys.wirelessDebuggingOn(this@AdbService) == true ->
+                    this@AdbService.run(R.string.busy_applying) { connectAndRun(Operation.Auto) }
+                else -> timer.postDelayed(this, 400)
+            }
+        }
+    }
     private var pairingOperation: Operation? = null
     private var mdns: AdbMdns? = null
     @Volatile private var pairHost: String? = null
@@ -40,6 +53,17 @@ class AdbService : Service() {
             ACTION_PAIR, ACTION_PAIR_AUTO -> if (!busy) {
                 pairingOperation = if (intent.action == ACTION_PAIR_AUTO) Operation.Auto else Operation.Inspect
                 waitForCode(null)
+            }
+            ACTION_WAIT_DEBUG -> if (!busy && pairingOperation == null) {
+                deadline = SystemClock.elapsedRealtime() + 120_000
+                WorkState.set(Work.WaitingDebug)
+                show(base().setContentTitle(getString(R.string.wait_debug))
+                    .setContentText(getString(R.string.wait_debug_detail))
+                    .setOngoing(true)
+                    .addAction(Notification.Action.Builder(null, getString(R.string.notif_cancel), cancel()).build())
+                    .build())
+                timer.removeCallbacks(awaitDebug)
+                timer.post(awaitDebug)
             }
             ACTION_AUTO -> run(R.string.busy_applying) { connectAndRun(Operation.Auto) }
             ACTION_CODE -> {
@@ -75,6 +99,7 @@ class AdbService : Service() {
     override fun onDestroy() {
         stopMdns()
         timer.removeCallbacks(expire)
+        timer.removeCallbacks(awaitDebug)
         worker.shutdownNow()
         super.onDestroy()
     }
@@ -160,7 +185,9 @@ class AdbService : Service() {
         show(working(text))
         val request = BrokerRequest(op)
         request.execute(client, packageName)
-        if (!request.complete) throw AdbConnectionError(getString(request.error))
+        val failure = request.error.takeUnless { request.complete }
+        if (failure != null && (op != Operation.Auto || request.preview?.count { it.data } != 1))
+            throw AdbConnectionError(getString(failure))
         if (op != Operation.Inspect && op != Operation.Auto) return Work.Done(op == Operation.Restore)
         if (op == Operation.Auto) {
             WorkState.set(Work.Busy(R.string.inspect_busy))
@@ -174,7 +201,7 @@ class AdbService : Service() {
                 fun profiles() = client.exec("dumpsys activity service com.android.phone | grep -E '^[[:space:]]*Preferred data profile( from db)?=' | head -c 8192", 7000)
                 val apn = selected.details["apn"].orEmpty()
                 var profile = profiles()
-                if (op == Operation.Auto && request.outcome != R.string.auto_existing &&
+                if (failure == null && op == Operation.Auto && request.outcome != R.string.auto_existing &&
                     NetworkEvidence.read(apn, selected.row.id, profile, "", "").profile != Profile.PRESENT) {
                     // Telephony rebuilds the current profile asynchronously after the DB callback.
                     Thread.sleep(1000)
@@ -189,7 +216,7 @@ class AdbService : Service() {
         }
         if (op == Operation.Auto && SubscriptionManager.getActiveDataSubscriptionId() != active?.sub)
             throw AdbConnectionError(getString(R.string.auto_unverified))
-        return Work.Inspected(sims, network, System.currentTimeMillis(), request.outcome)
+        return Work.Inspected(sims, network, System.currentTimeMillis(), request.outcome, failure)
     }
 
     private fun closeDebugging(adb: AdbManager) {
@@ -210,6 +237,7 @@ class AdbService : Service() {
 
     private fun finish(result: Work?) {
         pairingOperation = null
+        timer.removeCallbacks(awaitDebug)
         timer.removeCallbacks(expire)
         stopMdns()
         WorkState.set(result ?: Work.Idle)
@@ -323,6 +351,7 @@ class AdbService : Service() {
         private const val NOTIFY_ID = 7
         private const val RESULT_ID = 8
         private const val KEY_CODE = "code"
+        const val ACTION_WAIT_DEBUG = "app.tetherfree.WAIT_DEBUG"
         const val ACTION_AUTO = "app.tetherfree.AUTO"
         const val ACTION_PAIR_AUTO = "app.tetherfree.PAIR_AUTO"
         const val ACTION_PAIR = "app.tetherfree.PAIR"

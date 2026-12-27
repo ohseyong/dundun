@@ -34,7 +34,10 @@ internal interface ManagedRows {
 
 /** Only one active managed selection. Persist intent before insert and identity before selection. */
 internal class ManagedApn(private val rows: ManagedRows, private val journal: ManagedJournal) {
-    fun apply(sub: Int, carrier: Int, selected: ApnRow): ApnRow {
+    enum class Stage { OWNER, INSERT, SELECT }
+
+    fun apply(sub: Int, carrier: Int, selected: ApnRow, stage: (Stage) -> Unit = {}): ApnRow {
+        stage(Stage.OWNER)
         val existing = journal.record
         if (existing != null) {
             check(sub == existing.sub && carrier == existing.carrier && selected.id == existing.created?.id)
@@ -46,11 +49,13 @@ internal class ManagedApn(private val rows: ManagedRows, private val journal: Ma
         check(rows.preferredId(sub) == selected.id)
         journal.record = pending
         try {
+            stage(Stage.INSERT)
             val id = rows.insertSeparate(pending)
             val created = checkNotNull(rows.findSeparate(pending))
             check(created.id == id && id != selected.id && created.type == SKT_TYPES)
             val saved = pending.copy(created = created)
             journal.record = saved
+            stage(Stage.SELECT)
             rows.checkOwner(saved, true)
             check(rows.preferredId(sub) == selected.id)
             rows.setPreferred(sub, id)

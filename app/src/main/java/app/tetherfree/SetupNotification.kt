@@ -11,7 +11,8 @@ internal fun resultNotification(context: Context, builder: Notification.Builder,
             else -> R.string.applied_notice to getString(R.string.done_body)
         }
         is Work.Failed -> R.string.result_failed to result.message
-        is Work.Inspected -> (result.outcome ?: R.string.inspect_title) to getString(when (result.network?.profile) {
+        is Work.Inspected -> if (result.problem != null) R.string.result_failed to getString(result.problem)
+        else (result.outcome ?: R.string.inspect_title) to getString(when (result.network?.profile) {
             Profile.ABSENT -> R.string.profile_no
             Profile.PRESENT -> R.string.profile_yes
             else -> R.string.inspect_limit
