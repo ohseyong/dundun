@@ -36,17 +36,47 @@ class ApnRecoveryTest {
     }
 
     @Test fun bothSubscriptionsCanUseOneApnWithoutDuplicateChanges() {
-        recovery.apply(first)
-        recovery.apply(first)
+        val applied = recovery.apply(first)
+        recovery.apply(applied)
         assertEquals(1, rows.writes)
         assertEquals(1, journal.entries().size)
     }
 
-    @Test fun failedWriteIsRolledBackEvenWhenProviderChangedTheRow() {
+    @Test fun unverifiedWriteIsKeptForManualReview() {
         rows.throwAfterWrite = true
         assertThrows(IllegalStateException::class.java) { recovery.apply(first) }
-        assertEquals(first, rows.read(first.id))
-        assertTrue(journal.entries().isEmpty())
+        assertFalse(journal.entries().single().verified)
+        assertEquals(1, recovery.restore().size)
+        assertEquals(1, rows.writes)
+    }
+
+    @Test fun externalEditFlagBlocksRestore() {
+        val changed = recovery.apply(first).copy(edited = 4)
+        rows.state[first.id] = changed
+        assertEquals(1, recovery.restore().size)
+        assertEquals(changed, rows.read(first.id))
+        assertTrue(journal.entries().single().verified)
+    }
+
+    @Test fun pendingWithExternalEditIsNotOwned() {
+        journal.save(ApnBackup(first, "default,mms,dun"))
+        rows.state[first.id] = first.copy(edited = 1)
+        assertEquals(1, recovery.restore().size)
+        assertEquals(0, rows.writes)
+    }
+
+    @Test fun spacesDoNotImplyDun() {
+        assertFalse(supportsDun("default, dun"))
+        assertFalse(wellFormed("default, dun"))
+        assertFalse(supportsDun(" "))
+    }
+
+    @Test fun replacedSimCannotClaimAnExistingRow() {
+        val applied = recovery.apply(first, 10)
+        assertThrows(ApnConflict::class.java) { recovery.apply(applied, 11) }
+        assertEquals(1, recovery.restore { it.owner == 11 }.size)
+        assertEquals(applied, rows.read(first.id))
+        assertTrue(recovery.restore { it.owner == 10 }.isEmpty())
     }
 
     @Test fun refusedRestoreRetainsTheRecordForRetry() {

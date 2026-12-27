@@ -4,111 +4,135 @@ import android.Manifest
 import android.app.Instrumentation
 import android.app.UiAutomation
 import android.os.Bundle
-import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
-import android.util.Log
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicReference
 
-/** 사용자가 승인한 무선 디버깅 세션에서 APN 작업을 실행한다. */
+internal data class SimPreview(
+    val sub: Int, val slot: Int, val carrier: String, val data: Boolean,
+    val apn: TelephonyApns.Selection?, val separate: Boolean, val shared: Boolean,
+    val unreadable: Boolean, val blocked: Boolean,
+) {
+    val canWrite get() = apn != null && !shared && !blocked &&
+        wellFormed(apn.row.type) && !supportsDun(apn.row.type)
+}
+
+internal sealed interface Operation {
+    data object Inspect : Operation
+    data object Restore : Operation
+    data class Apply(val selected: SimPreview, val snapshot: List<SimPreview>) : Operation
+}
+
+// --no-restart runs in the existing app process. No APN contents or command parameters
+// are accepted from the shell. Only a single in-flight UI request can be consumed.
+internal class BrokerRequest(val operation: Operation) {
+    val id = UUID.randomUUID().toString()
+    @Volatile var preview: List<SimPreview>? = null
+    @Volatile var error = R.string.err_apply_failed
+    @Volatile var complete = false
+    companion object {
+        private val pending = AtomicReference<BrokerRequest?>()
+        fun take(id: String?): BrokerRequest? {
+            val request = pending.get() ?: return null
+            return request.takeIf { it.id == id && pending.compareAndSet(it, null) }
+        }
+    }
+
+    fun execute(client: AdbManager, pkg: String) {
+        check(pending.compareAndSet(null, this))
+        try {
+            client.exec("am instrument -w --no-restart -e request $id $pkg/.ApnBroker", 12_000)
+        } catch (failure: Exception) {
+            // A closed transport cannot undo a committed and verified operation.
+            if (!complete) throw failure
+        } finally {
+            pending.compareAndSet(this, null)
+        }
+    }
+}
+
 class ApnBroker : Instrumentation() {
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
-        val out = Bundle()
+        val request = BrokerRequest.take(arguments?.getString("request"))
+        if (request == null) {
+            finish(0, Bundle())
+            return
+        }
         var automation: UiAutomation? = null
         try {
             automation = getUiAutomation(UiAutomation.FLAG_DONT_USE_ACCESSIBILITY)
             automation.adoptShellPermissionIdentity(
-                Manifest.permission.WRITE_APN_SETTINGS,
-                "android.permission.READ_PRIVILEGED_PHONE_STATE",
+                Manifest.permission.WRITE_APN_SETTINGS, "android.permission.READ_PRIVILEGED_PHONE_STATE"
             )
             val rows = TelephonyApns(targetContext)
-            val journal = ApnJournalStore(targetContext)
             val store = Store(targetContext)
-            val recovery = ApnRecovery(rows, journal)
-            when (arguments?.getString("op")) {
-                "apply" -> {
-                    check(store.legacyResult.isEmpty()) { targetContext.getString(R.string.broker_restore_legacy_first) }
-                    applyAll(rows, recovery, out)
+            val recovery = ApnRecovery(rows, ApnJournalStore(targetContext))
+            when (val op = request.operation) {
+                Operation.Inspect -> {
+                    request.error = R.string.broker_read_failed
+                    request.preview = preview(rows)
                 }
-                "restore" -> {
-                    val legacy = store.legacyResult
-                    if (legacy.isNotEmpty()) LegacyApnRestore(rows).restore(legacy, activeSims().map { it.subscriptionId })
-                    val failures = recovery.restore()
-                    failures.forEach { Log.w(TAG, "APN restore failed", it) }
-                    check(failures.isEmpty()) { targetContext.getString(R.string.broker_restore_incomplete) }
+                is Operation.Apply -> {
+                    request.error = R.string.broker_conflict
+                    check(store.legacyResult.isEmpty())
+                    val now = preview(rows)
+                    check(now == op.snapshot)
+                    val sim = now.single { it == op.selected && it.canWrite }
+                    val selected = checkNotNull(sim.apn)
+                    val changed = recovery.apply(selected.row, sim.sub)
+                    val result = Bundle()
+                    rows.describe(selected, changed, result)
+                    result.putString("sim_slot", sim.slot.toString())
+                    result.putString("sim_carrier", sim.carrier)
+                    result.putString("status", "ok")
+                    val sub = sim.sub
+                    store.saveResult(mapOf("format" to "2", "subs" to sub.toString()) +
+                        result.keySet().associate { "$sub.$it" to result.getString(it).orEmpty() })
+                }
+                Operation.Restore -> {
+                    request.error = R.string.broker_restore_incomplete
+                    val active = activeSims().map { it.subscriptionId }
+                    if (store.legacyResult.isNotEmpty()) LegacyApnRestore(rows).restore(store.legacyResult, active)
+                    check(recovery.restore { record ->
+                        val owners = active.filter { rows.belongsTo(it, record.original.id) }
+                        if (record.owner == null) owners.size == 1 else owners == listOf(record.owner)
+                    }.isEmpty())
                     store.clearResult()
-                    out.putString("status", "ok")
                 }
-                else -> error("Unknown APN operation")
             }
-        } catch (error: Exception) {
-            Log.w(TAG, "APN operation failed", error)
-            out.putString("status", "error")
-            out.putString("error", when (error) {
-                is ApnConflict -> targetContext.getString(R.string.broker_restore_incomplete)
-                else -> (error.message ?: targetContext.getString(R.string.err_apply_failed)).replace('\n', ' ')
-            })
+            request.complete = true
+        } catch (_: SecurityException) {
+            request.error = R.string.broker_write_denied
+        } catch (_: Exception) {
+            // Return only the operation-specific message. Provider exceptions may include row data.
         } finally {
             runCatching { automation?.dropShellPermissionIdentity() }
+            finish(0, Bundle())
         }
-        finish(0, out)
     }
 
-    private fun applyAll(rows: TelephonyApns, recovery: ApnRecovery, out: Bundle) {
+    private fun activeSims() = targetContext.getSystemService(SubscriptionManager::class.java)
+        .activeSubscriptionInfoList.orEmpty().filter { it.simSlotIndex >= 0 }
+        .sortedBy { it.simSlotIndex }.distinctBy { it.subscriptionId }.also { check(it.isNotEmpty()) }
+
+    private fun preview(rows: TelephonyApns): List<SimPreview> {
+        val sub = SubscriptionManager.getActiveDataSubscriptionId()
         val sims = activeSims()
-        check(sims.isNotEmpty()) { targetContext.getString(R.string.broker_no_sub) }
-        // Resolve all subscriptions before changing shared APN rows.
-        val candidates = sims.map { sim -> runCatching { rows.current(sim.subscriptionId) } }
-        val unreadableSim = candidates.any { it.isFailure }
-        val ambiguousIds = candidates.flatMap { candidate ->
-            candidate.getOrNull()?.takeIf { it.selected == null }?.ids.orEmpty()
-        }.toSet()
-        val changes = mutableMapOf<Long, Result<ApnRow>>()
-        val results = sims.zip(candidates).map { (sim, candidate) ->
-            val sub = sim.subscriptionId
-            val one = Bundle().apply {
-                putString("sim_slot", (sim.simSlotIndex + 1).toString())
-                putString("sim_carrier", sim.carrierName?.toString().orEmpty())
-            }
-            val selection = candidate.getOrNull()?.selected
-            val result = runCatching {
-                val row = selection ?: throw ApnConflict()
-                if (!supportsDun(row.row.type) && (unreadableSim || row.row.id in ambiguousIds)) throw ApnConflict()
-                val applied = changes.getOrPut(row.row.id) { runCatching { recovery.apply(row.row) } }
-                rows.describe(row, applied.getOrThrow(), one)
-            }
-            val success = result.isSuccess
-            one.putString("status", if (success) "ok" else "error")
-            if (!success) {
-                Log.w(TAG, "APN apply failed for subscription $sub", result.exceptionOrNull())
-                val reason = when {
-                    selection == null -> R.string.broker_no_internet_apn
-                    unreadableSim -> R.string.broker_sim_permission
-                    selection.row.id in ambiguousIds -> R.string.broker_no_internet_apn
-                    else -> R.string.broker_dun_failed
-                }
-                one.putString("error", targetContext.getString(reason))
-            }
-            for (key in one.keySet()) out.putString("$sub.$key", one.getString(key))
-            success
+        val matches = sims.associate { sim ->
+            sim.subscriptionId to runCatching { rows.current(sim.subscriptionId) }.getOrNull()
         }
-        out.putString("format", "2")
-        out.putString("subs", sims.joinToString(",") { it.subscriptionId.toString() })
-        out.putString("status", when {
-            results.all { it } -> "ok"
-            results.any { it } -> "partial"
-            else -> "error"
-        })
-        if (results.none { it }) out.putString("error", targetContext.getString(R.string.broker_dun_failed))
-    }
-
-    private fun activeSims(): List<SubscriptionInfo> = try {
-        targetContext.getSystemService(SubscriptionManager::class.java)
-            ?.activeSubscriptionInfoList.orEmpty().sortedBy { it.simSlotIndex }.distinctBy { it.subscriptionId }
-    } catch (error: SecurityException) {
-        throw IllegalStateException(targetContext.getString(R.string.broker_sim_permission), error)
-    }
-
-    companion object {
-        private const val TAG = "ApnBroker"
+        check(sub == SubscriptionManager.getActiveDataSubscriptionId())
+        val blocked = matches.values.any { it == null }
+        return sims.map { sim ->
+            val id = sim.subscriptionId
+            val candidate = matches[id]
+            val selected = candidate?.selected
+            val shared = selected != null && matches.any { (other, rows) ->
+                id != other && selected.row.id in rows?.ids.orEmpty()
+            }
+            SimPreview(id, sim.simSlotIndex + 1, sim.carrierName?.toString().orEmpty(),
+                sub == id, selected, candidate?.separateDun == true, shared, candidate == null, blocked)
+        }
     }
 }

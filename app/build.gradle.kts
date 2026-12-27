@@ -15,14 +15,14 @@ android {
         // am instrument --no-restart 는 안드로이드 13부터 있다.
         minSdk = 33
         targetSdk = 36
-        versionCode = 11
-        versionName = "1.5.2"
+        versionCode = 14
+        versionName = "1.6.0-rc1"
         // 삼성 갤럭시는 모두 arm64 다.
         ndk { abiFilters += "arm64-v8a" }
     }
 
     // 배포용 서명 키는 저장소 밖에 둔다. 파일 위치는 keystore.properties(저장소에 올리지 않음)나
-    // TETHER_KEYSTORE_PROPERTIES 로 알려 준다. 없으면 디버그 키로 서명한다.
+    // TETHER_KEYSTORE_PROPERTIES 로 알려 준다. 배포용 키가 없으면 릴리스 빌드를 중단한다.
     val keystoreProps = (System.getenv("TETHER_KEYSTORE_PROPERTIES")?.let { file(it) }
         ?: rootProject.file("keystore.properties")).takeIf { it.exists() }
         ?.let { f -> Properties().apply { f.inputStream().use { load(it) } } }
@@ -40,7 +40,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
@@ -76,5 +76,11 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.2")
     implementation("androidx.core:core-ktx:1.16.0")
-    implementation("androidx.work:work-runtime-ktx:2.10.3")
+
 }
+
+val requireReleaseKey by tasks.registering {
+    val keyConfigured = android.signingConfigs.findByName("release") != null
+    doLast { check(keyConfigured) { "Release signing key required" } }
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(requireReleaseKey) }

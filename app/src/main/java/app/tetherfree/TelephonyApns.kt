@@ -28,19 +28,23 @@ internal class TelephonyApns(context: Context) : ApnRows {
 
     data class Selection(val row: ApnRow, val preferred: Boolean, val details: Map<String, String>)
 
-    data class Candidates(val selected: Selection?, val ids: Set<Long>)
+    data class Candidates(val selected: Selection?, val ids: Set<Long>, val separateDun: Boolean)
 
     fun current(sub: Int): Candidates {
         val preferred = preferredId(sub)
-        val matches = forSub(sub).filter {
-            it.getAsInteger("carrier_enabled") != 0 && !it.getAsString("apn").isNullOrBlank() &&
-                supportsInternet(it.getAsString("type"))
+        val enabled = forSub(sub).filter {
+            it.getAsInteger("carrier_enabled") != 0 && !it.getAsString("apn").isNullOrBlank()
+        }
+        val matches = enabled.filter { supportsInternet(it.getAsString("type")) }
+        val separateDun = enabled.any {
+            val type = it.getAsString("type")
+            supportsDun(type) && !supportsInternet(type)
         }
         val selected = if (preferred == null) matches.singleOrNull() else matches.firstOrNull { it.getAsLong("_id") == preferred }
         val selection = selected?.let { values ->
             Selection(snapshot(values), preferred != null, DISPLAY_FIELDS.associateWith { values.getAsString(it).orEmpty() })
         }
-        return Candidates(selection, matches.map { it.getAsLong("_id") }.toSet())
+        return Candidates(selection, matches.map { it.getAsLong("_id") }.toSet(), separateDun)
     }
 
     fun describe(selection: Selection, result: ApnRow, out: Bundle) {
@@ -62,13 +66,6 @@ internal class TelephonyApns(context: Context) : ApnRows {
     }
 
     fun belongsTo(sub: Int, id: Long) = forSub(sub).any { it.getAsLong("_id") == id }
-
-    fun delete(expected: ApnRow) {
-        val row = row(expected.id)?.takeIf { snapshot(it) == expected } ?: throw ApnConflict()
-        val (where, args) = guard(row)
-        resolver.delete(carriers, where, args)
-        check(row(expected.id) == null)
-    }
 
     private fun forSub(sub: Int) = query(Uri.withAppendedPath(Telephony.Carriers.SIM_APN_URI, sub.toString()))
 

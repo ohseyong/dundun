@@ -15,7 +15,9 @@ internal class ApnJournalStore(context: Context) : ApnJournal {
             if (json.isNull("type")) null else json.getString("type"),
             if (json.isNull("edited")) null else json.getInt("edited"),
         )
-        ApnBackup(row, json.getString("applied"))
+        ApnBackup(row, json.getString("applied"), json.optBoolean("verified"),
+            if (json.isNull("after")) null else json.getInt("after"), legacy = !json.has("verified"),
+            owner = if (json.isNull("owner")) null else json.getInt("owner"))
     }
 
     override fun save(backup: ApnBackup) {
@@ -25,6 +27,9 @@ internal class ApnJournalStore(context: Context) : ApnJournal {
             .put("type", row.type ?: JSONObject.NULL)
             .put("edited", row.edited ?: JSONObject.NULL)
             .put("applied", backup.appliedType)
+            .put("verified", backup.verified)
+            .put("owner", backup.owner ?: JSONObject.NULL)
+            .put("after", backup.appliedEdited ?: JSONObject.NULL)
         check(prefs.edit().putString(row.id.toString(), json.toString()).commit())
     }
 

@@ -16,8 +16,8 @@ class Store(private val context: Context) {
         set(v) = prefs.edit().putBoolean("paired", v).apply()
 
     var autoUpdate: Boolean
-        get() = prefs.getBoolean("auto_update", true)
-        set(v) = prefs.edit().putBoolean("auto_update", v).apply()
+        get() = prefs.getBoolean("check_updates", false)
+        set(v) = prefs.edit().putBoolean("check_updates", v).apply()
 
     /** 마지막 적용 결과. ApnBroker 가 돌려준 값 그대로다. */
     val result: Map<String, String>
@@ -62,7 +62,7 @@ class Store(private val context: Context) {
 }
 
 /** 백그라운드 작업 상태. 화면과 알림이 같이 본다. */
-sealed interface Work {
+internal sealed interface Work {
     data object Idle : Work
     /** 페어링 알림을 띄워 두고 코드를 기다리는 중. ready 는 페어링 화면을 찾았는지. */
     data class WaitingCode(val ready: Boolean, @param:StringRes val error: Int? = null) : Work
@@ -70,10 +70,12 @@ sealed interface Work {
     data class Done(val restored: Boolean, val partial: Boolean = false) : Work
     data class Failed(val message: String) : Work
     data object Cancelled : Work
-    data object Paired : Work
+    data class Inspected(
+        val sims: List<SimPreview>, val network: NetworkEvidence?, val time: Long,
+    ) : Work
 }
 
-object WorkState {
+internal object WorkState {
     private val state = MutableStateFlow<Work>(Work.Idle)
     val flow: StateFlow<Work> = state
     fun set(work: Work) { state.value = work }

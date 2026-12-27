@@ -27,7 +27,8 @@ internal class LegacyApnRestore(private val apns: TelephonyApns) {
         }
         if (changes.isEmpty()) throw ApnConflict()
         changes.forEach { verify(it, active) }
-        // Switch preferences back before removing an APN that both SIMs may use.
+        // Legacy copies lack enough metadata to prove ownership. Never delete these rows.
+        if (changes.any { it.mode == "copy" && apns.read(it.target) != null }) throw ApnConflict()
         changes.forEach { change ->
             if (apns.preferredId(change.sub) == change.target && change.previous != change.target) {
                 apns.setPreferred(change.sub, change.previous)
@@ -35,15 +36,12 @@ internal class LegacyApnRestore(private val apns: TelephonyApns) {
         }
         changes.distinctBy { it.target to it.mode }.forEach { change ->
             when (change.mode) {
-                "copy" -> apns.read(change.target)?.let { target ->
-                    if (active.any { apns.preferredId(it) == change.target } || target.type != change.appliedType) throw ApnConflict()
-                    apns.delete(target)
-                }
                 "update", "merge" -> {
                     val source = apns.read(change.source) ?: throw ApnConflict()
                     if (source.type.orEmpty() != change.originalType) {
                         if (source.type != change.appliedType) throw ApnConflict()
-                        apns.write(source, change.originalType)
+                        if (source.edited != 4) throw ApnConflict()
+                        apns.write(source, change.originalType, source)
                         check(apns.read(change.source)?.type == change.originalType)
                     }
                 }

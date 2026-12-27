@@ -13,11 +13,13 @@ internal class AdbConnection(private val context: Context) {
      */
     fun connect(adb: AdbManager, store: Store) {
         var last: Throwable? = null
+        var discovered = false
         repeat(3) { attempt ->
             if (adb.isConnected) return
             // 막 다시 켠 직후에는 지난번 포트 기록이 먼저 잡힐 수 있어서, 찾은 포트를 모두 최근 것부터 시도한다.
             val endpoints = discoverConnectPorts(if (attempt == 0) 8_000 else 5_000)
             for ((host, port) in endpoints.reversed()) {
+                discovered = true
                 try {
                     if (adb.connect(host, port) || adb.isConnected) return
                 } catch (e: AdbPairingRequiredException) {
@@ -27,11 +29,12 @@ internal class AdbConnection(private val context: Context) {
                     Log.w("AdbConnection", "connect $port failed: ${t.message}")
                     last = t
                 }
+                runCatching { adb.disconnect() }
             }
-            Thread.sleep(1_500)
+            if (attempt < 2) Thread.sleep(1_500)
         }
         Log.w("AdbConnection", "connect gave up", last)
-        throw AdbConnectionError(context.getString(R.string.err_connect))
+        throw AdbConnectionError(context.getString(if (discovered) R.string.err_connect else R.string.err_discovery))
     }
 
     /** mDNS 로 무선 디버깅 연결 포트를 찾는다. 처음 찾은 뒤 잠깐 더 기다려 다른 기록도 모은다. */
@@ -55,15 +58,5 @@ internal class AdbConnection(private val context: Context) {
             finder.stop()
         }
         return synchronized(found) { found.toList() }
-    }
-
-    companion object {
-        /** `am instrument -w` 출력에서 INSTRUMENTATION_RESULT 줄을 모은다. */
-        fun parseInstrument(output: String): Map<String, String> = output.lineSequence()
-            .map { it.trim() }
-            .filter { it.startsWith("INSTRUMENTATION_RESULT: ") }
-            .map { it.removePrefix("INSTRUMENTATION_RESULT: ") }
-            .mapNotNull { line -> line.indexOf('=').takeIf { it > 0 }?.let { line.substring(0, it) to line.substring(it + 1) } }
-            .toMap()
     }
 }

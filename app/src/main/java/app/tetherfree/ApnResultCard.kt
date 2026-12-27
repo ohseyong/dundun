@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun ApnResultCard(sims: List<Map<String, String>>, appliedAt: Long, onHotspot: () -> Unit) {
+internal fun ApnResultCard(sims: List<Map<String, String>>, appliedAt: Long) {
     val scheme = MaterialTheme.colorScheme
     Card {
         Column(Modifier.padding(20.dp)) {
@@ -45,8 +45,6 @@ internal fun ApnResultCard(sims: List<Map<String, String>>, appliedAt: Long, onH
             if (failures < sims.size) {
                 Spacer(Modifier.height(10.dp))
                 Text(stringResource(R.string.done_body), fontSize = 15.sp, color = scheme.onSurface)
-                Spacer(Modifier.height(16.dp))
-                Primary(stringResource(R.string.done_hotspot), onHotspot)
             }
             // 핫스팟에 노트북을 붙인 사람에게 엑셀코스피를 권한다. 한국 주식 사이트라 한국어 화면에서만.
             if (LocalConfiguration.current.locales[0].language == "ko") {

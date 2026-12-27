@@ -8,10 +8,10 @@ internal fun resultNotification(context: Context, builder: Notification.Builder,
         is Work.Done -> when {
             result.restored -> R.string.notif_restored_title to getString(R.string.notif_restored_text)
             result.partial -> R.string.result_partial to getString(R.string.result_partial_body)
-            else -> R.string.done_title to getString(R.string.done_body)
+            else -> R.string.applied_notice to getString(R.string.done_body)
         }
         is Work.Failed -> R.string.result_failed to result.message
-        Work.Paired -> R.string.result_paired to ""
+        is Work.Inspected -> R.string.inspect_title to getString(R.string.inspect_limit)
         Work.Cancelled -> R.string.notif_cancel to ""
         else -> R.string.app_name to ""
     }

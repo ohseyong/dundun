@@ -9,11 +9,11 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.SystemClock
 import android.util.Log
+import android.telephony.SubscriptionManager
 import androidx.annotation.StringRes
 import io.github.muntashirakon.adb.android.AdbMdns
 import java.util.concurrent.Executors
@@ -24,6 +24,8 @@ import java.util.concurrent.Executors
  */
 class AdbService : Service() {
     private val worker = Executors.newSingleThreadExecutor()
+    private val timer = Handler(android.os.Looper.getMainLooper())
+    private val expire = Runnable { if (!busy) finish(Work.Cancelled) }
     private var mdns: AdbMdns? = null
     @Volatile private var pairHost: String? = null
     @Volatile private var pairPort: Int = -1
@@ -41,11 +43,19 @@ class AdbService : Service() {
                 when {
                     busy -> show(working(R.string.busy_working))
                     code.length != 6 -> waitForCode(R.string.err_code_digits)
-                    else -> run(R.string.busy_connecting) { pairThenApply(code) }
+                    else -> run(R.string.busy_connecting) { pairThenInspect(code) }
                 }
             }
-            ACTION_APPLY -> run(R.string.busy_applying) { connectAndRun("apply") }
-            ACTION_RESTORE -> run(R.string.busy_restoring) { connectAndRun("restore") }
+            ACTION_INSPECT -> run(R.string.inspect_busy) { connectAndRun(Operation.Inspect) }
+            ACTION_APPLY -> {
+                val preview = WorkState.flow.value as? Work.Inspected
+                val selected = preview?.sims?.singleOrNull { it.sub == intent.getIntExtra("sub", -1) && it.canWrite }
+                run(R.string.busy_applying) {
+                    if (preview == null || selected == null) finish(Work.Failed(getString(R.string.broker_conflict)))
+                    else connectAndRun(Operation.Apply(selected, preview.sims))
+                }
+            }
+            ACTION_RESTORE -> run(R.string.busy_restoring) { connectAndRun(Operation.Restore) }
             ACTION_CANCEL -> if (!busy) finish(Work.Cancelled)
             else -> {
                 // startForegroundService 로 왔으면 한 번은 startForeground 를 불러야 한다.
@@ -58,11 +68,14 @@ class AdbService : Service() {
 
     override fun onDestroy() {
         stopMdns()
+        timer.removeCallbacks(expire)
         worker.shutdownNow()
         super.onDestroy()
     }
 
     private fun waitForCode(@StringRes error: Int?) {
+        timer.removeCallbacks(expire)
+        timer.postDelayed(expire, 120_000)
         WorkState.set(Work.WaitingCode(ready = pairPort > 0, error = error))
         show(codeNotification(error))
         startMdns()
@@ -70,6 +83,7 @@ class AdbService : Service() {
 
     private fun run(@StringRes text: Int, block: () -> Unit) {
         if (busy) return
+        timer.removeCallbacks(expire)
         busy = true
         WorkState.set(Work.Busy(text))
         show(working(text))
@@ -82,7 +96,7 @@ class AdbService : Service() {
         }
     }
 
-    private fun pairThenApply(code: String) {
+    private fun pairThenInspect(code: String) {
         val endpoint = awaitPairingPort(20_000)
         if (endpoint == null) {
             waitForCode(R.string.err_pair_dialog_not_found)
@@ -91,8 +105,13 @@ class AdbService : Service() {
         val paired = try {
             AdbManager.get(this).pair(endpoint.first, endpoint.second, code)
         } catch (t: Throwable) {
-            Log.w(TAG, "pair failed", t)
-            false
+            Log.w(TAG, "Pairing failed")
+            waitForCode(when (t) {
+                is java.net.ConnectException, is java.net.NoRouteToHostException -> R.string.err_pair_unreachable
+                is javax.net.ssl.SSLException, is LinkageError -> R.string.err_pair_tls
+                else -> R.string.err_pair_failed
+            })
+            return
         }
         if (!paired) {
             waitForCode(R.string.err_code_wrong)
@@ -101,10 +120,10 @@ class AdbService : Service() {
         val store = Store(this)
         store.paired = true
         stopMdns()
-        connectAndRun(if (store.canRestore) null else "apply")
+        connectAndRun(Operation.Inspect)
     }
 
-    private fun connectAndRun(op: String?) {
+    private fun connectAndRun(op: Operation) {
         val store = Store(this)
         var adb: AdbManager? = null
         val finished = try {
@@ -112,31 +131,44 @@ class AdbService : Service() {
             val client = AdbManager.get(this).also { adb = it }
             AdbConnection(this).connect(client, store)
 
-            if (op == null) Work.Paired else executeApnOperation(client, store, op)
+            executeApnOperation(client, op)
         } catch (error: AdbConnectionError) {
             Work.Failed(error.message.orEmpty())
         } catch (error: Exception) {
-            Log.e(TAG, "APN operation failed", error)
-            Work.Failed(getString(R.string.err_failed, error.message ?: error.javaClass.simpleName))
+            Log.e(TAG, "APN operation failed")
+            Work.Failed(getString(R.string.err_apply_failed))
         } finally {
             adb?.let(::closeDebugging)
         }
         finish(finished)
     }
 
-    private fun executeApnOperation(client: AdbManager, store: Store, op: String): Work {
-        val busyText = if (op == "apply") R.string.busy_applying_apn else R.string.busy_restoring
-        WorkState.set(Work.Busy(busyText))
-        show(working(busyText))
-        val output = client.exec("am instrument -w --no-restart -e op ${quote(op)} $packageName/.ApnBroker")
-        val result = AdbConnection.parseInstrument(output)
-        val status = result["status"]
-        if (op == "apply" && result["format"] == "2") store.saveResult(result)
-        if (status != "ok" && status != "partial") {
-            Log.w(TAG, "APN operation did not complete")
-            throw AdbConnectionError(result["error"] ?: getString(R.string.err_apply_failed))
+    private fun executeApnOperation(client: AdbManager, op: Operation): Work {
+        val text = when (op) {
+            Operation.Inspect -> R.string.inspect_busy
+            is Operation.Apply -> R.string.busy_applying_apn
+            Operation.Restore -> R.string.busy_restoring
         }
-        return Work.Done(restored = op == "restore", partial = status == "partial")
+        WorkState.set(Work.Busy(text))
+        show(working(text))
+        val request = BrokerRequest(op)
+        request.execute(client, packageName)
+        if (!request.complete) throw AdbConnectionError(getString(request.error))
+        if (op != Operation.Inspect) return Work.Done(op == Operation.Restore)
+        val sims = checkNotNull(request.preview)
+        val active = sims.singleOrNull { it.data }
+        val network = active?.apn?.let { selected ->
+            runCatching {
+                // Filter on the device. Discard log history, client addresses and raw dumps.
+                val profiles = client.exec("dumpsys activity service com.android.phone | grep -E '^[[:space:]]*Preferred data profile( from db)?=' | head -c 8192", 7000)
+                val tether = client.exec("dumpsys tethering | grep -E '^[[:space:]]*Current upstream interface' | head -c 512", 4000)
+                val networks = client.exec("dumpsys connectivity | grep -E '^[[:space:]]*NetworkAgentInfo.*CONNECTED' | head -c 65536", 4000)
+                if (SubscriptionManager.getActiveDataSubscriptionId() == active.sub)
+                    NetworkEvidence.read(selected.details["apn"].orEmpty(), selected.row.id, profiles, tether, networks)
+                else null
+            }.getOrNull()
+        }
+        return Work.Inspected(sims, network, System.currentTimeMillis())
     }
 
     private fun closeDebugging(adb: AdbManager) {
@@ -156,6 +188,7 @@ class AdbService : Service() {
     }
 
     private fun finish(result: Work?) {
+        timer.removeCallbacks(expire)
         stopMdns()
         WorkState.set(result ?: Work.Idle)
         val nm = getSystemService(NotificationManager::class.java)
@@ -235,11 +268,6 @@ class AdbService : Service() {
         val action = Notification.Action.Builder(null, getString(R.string.notif_code_action), reply).addRemoteInput(input).build()
         val text = getString(error ?: if (pairPort > 0) R.string.notif_code_ready else R.string.notif_code_open_dialog)
         return base()
-            .also { builder ->
-                // 전체 화면 알림으로 지정하면, 폰을 쓰는 중에는 위쪽 알림이 저절로 들어가지 않고 계속 떠 있는다.
-                val nm = getSystemService(NotificationManager::class.java)
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || nm.canUseFullScreenIntent()) builder.setFullScreenIntent(openApp(), true)
-            }
             .setCategory(Notification.CATEGORY_REMINDER)
             .setContentTitle(getString(if (error != null) R.string.notif_retry_title else R.string.notif_code_title))
             .setContentText(text)
@@ -275,14 +303,14 @@ class AdbService : Service() {
         private const val KEY_CODE = "code"
         const val ACTION_PAIR = "app.tetherfree.PAIR"
         const val ACTION_CODE = "app.tetherfree.CODE"
+        const val ACTION_INSPECT = "app.tetherfree.INSPECT"
         const val ACTION_APPLY = "app.tetherfree.APPLY"
         const val ACTION_RESTORE = "app.tetherfree.RESTORE"
         const val ACTION_CANCEL = "app.tetherfree.CANCEL"
 
-        fun start(context: Context, action: String) {
-            context.startForegroundService(Intent(context, AdbService::class.java).setAction(action))
+        fun start(context: Context, action: String, sub: Int = -1) {
+            context.startForegroundService(Intent(context, AdbService::class.java).setAction(action).putExtra("sub", sub))
         }
 
-        private fun quote(value: String) = "'" + value.replace("'", "'\\''") + "'"
     }
 }

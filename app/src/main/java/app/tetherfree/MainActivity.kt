@@ -41,18 +41,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent { AppTheme { Home(resumeTick.intValue) } }
-        Updater.schedule(this, Store(this).autoUpdate)
     }
 
     override fun onResume() {
         super.onResume()
-        Updater.foreground = true
         resumeTick.intValue++
-    }
-
-    override fun onPause() {
-        Updater.foreground = false
-        super.onPause()
     }
 }
 
@@ -69,6 +62,7 @@ private fun Home(tick: Int) {
     val wifi = Sys.wifiConnected(context)
     val sims = store.simResults
     val canRestore = store.canRestore
+    val legacy = store.legacyResult.isNotEmpty()
     val paired = store.paired
     val busy = work is Work.Busy || work is Work.WaitingCode
 
@@ -93,13 +87,13 @@ private fun Home(tick: Int) {
             notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
-    fun runWithDebugging(action: String) {
+    fun runWithDebugging(action: String, sub: Int = -1) {
         notice = null
         if (wdOn == false) {
             notice = R.string.notice_turn_on_debugging
             Sys.openWirelessDebugging(context)
         } else {
-            AdbService.start(context, action)
+            AdbService.start(context, action, sub)
         }
     }
 
@@ -113,11 +107,71 @@ private fun Home(tick: Int) {
     ) {
         Text(stringResource(R.string.app_name), fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
         Spacer(Modifier.height(16.dp))
-        if (sims.isNotEmpty()) {
-            ApnResultCard(sims, store.appliedAt) { Sys.openHotspot(context) }
+        Text(stringResource(R.string.scope_notice), color = MaterialTheme.colorScheme.onBackground,
+            fontSize = 14.sp, lineHeight = 21.sp)
+        Spacer(Modifier.height(12.dp))
+        var confirm by remember(work) { mutableStateOf<SimPreview?>(null) }
+        var restore by remember(work) { mutableStateOf(false) }
+        val current = work as? Work.Inspected
+        if (android.os.Build.VERSION.SDK_INT < 34) {
+            ErrorText(stringResource(R.string.no_shell))
+        } else if (paired) {
+            if (!busy) {
+                Primary(stringResource(R.string.inspect_button)) { runWithDebugging(AdbService.ACTION_INSPECT) }
+            }
+            (work as? Work.Busy)?.let { Status(stringResource(it.text), busy = true) }
+            if (current != null) {
+                PreviewCard(current, store.result, !legacy) { confirm = it }
+            }
+            if (!busy && canRestore) {
+                Spacer(Modifier.height(8.dp))
+                Secondary(stringResource(R.string.restore_button)) { restore = true }
+            }
+            if (confirm != null || restore) {
+                val target = confirm
+                val title = stringResource(if (restore) R.string.restore_button else R.string.step4_button)
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { confirm = null; restore = false },
+                    title = { Text(title) },
+                    text = { Column {
+                        if (wdOn == false) Text(stringResource(R.string.notice_turn_on_debugging))
+                        Text(if (target == null) stringResource(R.string.restore_scope)
+                        else stringResource(R.string.confirm_sim, target.slot, target.apn?.details?.get("apn").orEmpty(),
+                            target.apn?.row?.type.orEmpty())) } },
+                    confirmButton = {
+                        if (wdOn == false) {
+                            Primary(stringResource(R.string.step2_button)) { Sys.openWirelessDebugging(context) }
+                        } else {
+                            Primary(title) {
+                                if (target == null) runWithDebugging(AdbService.ACTION_RESTORE)
+                                else runWithDebugging(AdbService.ACTION_APPLY, target.sub)
+                                confirm = null
+                                restore = false
+                            }
+                        }
+                    },
+                    dismissButton = { Secondary(stringResource(R.string.notif_cancel)) { confirm = null; restore = false } }
+                )
+            }
+        }
+        val failed = work as? Work.Failed
+        if (failed != null || notice != null) {
+            ErrorText(notice?.let { stringResource(it) } ?: failed!!.message)
+        }
+        if (!busy) {
+            Secondary(stringResource(R.string.apn_settings)) { Sys.openApns(context) }
+            if (paired) Secondary(stringResource(R.string.done_hotspot)) { Sys.openHotspot(context) }
             Spacer(Modifier.height(12.dp))
         }
-        if (sims.isEmpty() || !paired) {
+        if (legacy) {
+            Text(stringResource(R.string.broker_restore_legacy_first), color = MaterialTheme.colorScheme.onBackground)
+            Spacer(Modifier.height(12.dp))
+        }
+        if (sims.isNotEmpty()) {
+            ApnResultCard(sims, store.appliedAt)
+            Spacer(Modifier.height(12.dp))
+        }
+        if (!paired && android.os.Build.VERSION.SDK_INT >= 34) {
             // 다시 적용할 때도 무선 디버깅은 켜져 있어야 하니, 앞 단계가 끝나야 다음 단계가 열린다.
             val s1 = if (devOn) StepState.Done else StepState.Current
             val s2 = when {
@@ -130,7 +184,6 @@ private fun Home(tick: Int) {
                 s2 == StepState.Done -> StepState.Current
                 else -> StepState.Waiting
             }
-            val s4 = if (paired && s2 == StepState.Done) StepState.Current else StepState.Waiting
 
             Card {
                 Step(1, stringResource(R.string.step1_title), stringResource(R.string.step1_body), s1) {
@@ -156,28 +209,16 @@ private fun Home(tick: Int) {
                         else -> Primary(stringResource(R.string.step3_button)) { startPairing() }
                     }
                 }
-                Divider()
-                Step(4, stringResource(R.string.step4_title), stringResource(R.string.step4_body), s4) {
-                    when (val w = work) {
-                        is Work.Busy -> Status(stringResource(w.text), busy = true)
-                        else -> Primary(stringResource(R.string.step4_button)) { runWithDebugging(AdbService.ACTION_APPLY) }
-                    }
-                }
             }
         }
 
-        val failed = work as? Work.Failed
-        if (failed != null || notice != null) {
-            Spacer(Modifier.height(12.dp))
-            ErrorText(notice?.let { stringResource(it) } ?: failed!!.message)
-        }
         if (notice == R.string.notice_notifications) {
             Spacer(Modifier.height(10.dp))
             Secondary(stringResource(R.string.open_notification_settings)) { Sys.openNotificationSettings(context) }
         }
 
         val confirmation = when {
-            work == Work.Paired -> R.string.result_paired
+            (work as? Work.Done)?.restored == false -> R.string.applied_notice
             (work as? Work.Done)?.restored == true -> R.string.notif_restored_text
             else -> null
         }
@@ -185,25 +226,23 @@ private fun Home(tick: Int) {
             Spacer(Modifier.height(12.dp))
             Text(stringResource(confirmation))
         }
-        if (wdOn != false && (work is Work.Done || work is Work.Failed || work == Work.Cancelled || work == Work.Paired)) {
+        if (wdOn != false && (work is Work.Done || work is Work.Failed || work == Work.Cancelled ||
+            (work is Work.Inspected && !restore && confirm == null))) {
             Spacer(Modifier.height(12.dp))
             ErrorText(stringResource(R.string.debug_shutdown_check))
             Secondary(stringResource(R.string.step2_button)) { Sys.openWirelessDebugging(context) }
         }
-        if (canRestore) {
-            Spacer(Modifier.height(8.dp))
-            if (!busy) Secondary(stringResource(R.string.restore_button)) {
-                if (!paired && wdOn == true) startPairing()
-                else runWithDebugging(AdbService.ACTION_RESTORE)
+        if (paired && !busy) {
+            Text(stringResource(R.string.forget_tip), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Secondary(stringResource(R.string.forget_action)) {
+                AdbManager.forget(context)
+                store.paired = false
+                WorkState.set(Work.Cancelled)
+                Sys.openWirelessDebugging(context)
             }
         }
-        if (paired && !busy && sims.isNotEmpty() && store.legacyResult.isEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            Secondary(stringResource(R.string.step4_button)) { runWithDebugging(AdbService.ACTION_APPLY) }
-        }
-
         Spacer(Modifier.height(24.dp))
-        UpdateSection(store, tick, busy)
+        UpdateSection(store, busy)
         Spacer(Modifier.height(16.dp))
         Text(
             stringResource(R.string.data_note),

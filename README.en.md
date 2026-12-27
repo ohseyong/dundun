@@ -14,27 +14,27 @@ The name comes from `dun`, the APN type it adds.
 
 The per-SIM result screenshot uses sample data.
 
-## When to use it
+## 1.6.0 release candidate
 
-- Your plan says unlimited, but the hotspot hits a tethering limit when you connect a laptop
-- Your carrier's app says the tethering allowance is used up
-- The hotspot turns on, but connected devices get no internet
-- You're throttled and still want to use the hotspot at that speed
+- Pairing only reads settings. Changes require SIM selection and explicit approval.
+- Stored types, the system preferred profile and live upstream are separate observations. Missing or ambiguous data stays unknown.
+- Hotspot data may still count on SKT Galaxy Z Fold8. Carrier limits and terms apply.
+- Live route checks require concurrent wireless debugging and tethering. A Wi-Fi upstream cannot establish cellular usage.
 
-This used to mean installing DunUnlocker and Shizuku, then pairing wireless debugging and editing the APN across several screens. DunDun does it in one app, in four steps.
+The screenshots below show an older release. Stable 1.5.2 attempts to apply changes to all active SIMs on first pairing.
 
 ## Install
 
-Download `dundun-*.apk` from [Releases](https://github.com/ohseyong/dundun/releases/latest) and open it on your phone. If it asks about installing unknown apps, allow it. You need Android 13 or later.
+Installation requires Android 13 or newer. This candidate enables checks and changes on Android 14 and up, subject to device and carrier support. Update in place to retain recovery records.
 
 ## How to use
 
 1. Turn on Developer options. Tap [Open About phone] in the app, then tap Build number 7 times.
 2. Turn on Wireless debugging. Tap [Open Wireless debugging], switch it on, and tap Allow if asked. You need Wi-Fi, but it doesn't need internet.
 3. Tap [Start code entry] and open "Pair device with pairing code". Type the 6 digits into the notification at the top.
-4. Review the APN result for each SIM. Check internet access on a device connected to your hotspot. The app tells you if wireless debugging could not be confirmed off.
+4. Review the selected SIM and change. Enable wireless debugging again if asked and return to confirm. Completing a check may disconnect other debugging sessions.
 
-You only do this once. To apply again or undo, turn on wireless debugging and tap the button. You won't need a new code.
+Use Check SIMs and tethering to refresh. Check data usage separately with your carrier. Only add manual APNs in Settings using carrier-provided values. DunDun cannot undo manual entries.
 
 <details>
 <summary>Step-by-step screenshots (11)</summary>
@@ -71,7 +71,7 @@ Taken on an emulator (stock Android 15) set to Korean. Galaxy menus look a littl
 
 ## Two SIMs
 
-The app reports a result for each active SIM. If two SIMs share an APN, the app changes and restores that one APN once. A SIM is flagged for review when the app cannot identify its internet APN safely.
+The active data SIM is preselected. Shared or ambiguous APNs are protected. Restore checks all saved changes and retains conflicts.
 
 ## Checking the APN
 
@@ -80,30 +80,28 @@ Find the current APN in Settings → Connections → Mobile networks → Access 
 ## Also
 
 - The app shows the last recorded APN result.
-- New versions download from GitHub and install on their own. You allow it once, and you can turn it off at the bottom of the app.
-- Available in 12 languages, including English, Korean, Japanese, Chinese and Spanish.
+- Optional version checks use GitHub. Installation is manual from Releases.
+- New diagnostic messages use English or Korean. Other locales fall back to English.
 
 ## Safety
 
 - All the code is in this repo. Read it or build it yourself.
 - There is no server behind it and no ads or analytics in it. The only thing the app talks to online is GitHub, when it checks for a new version.
 - The app attempts to turn wireless debugging off after the operation. Turn it off in Settings if the app cannot confirm it.
-- You can turn Developer options off afterwards and the APN change stays.
+- Restore before uninstalling or clearing data. Earlier APN copies with insufficient ownership information will not be deleted.
 - Updates only install if signed with the same key. The signing certificate SHA-256 is `4B:4B:E3:6B:A7:5E:D7:EA:5D:86:2D:23:8D:FC:C0:7A:10:0E:57:5C:19:49:75:05:D1:12:55:F9:17:F0:C1:66`. Check a downloaded APK with `apksigner verify --print-certs dundun-*.apk`; each release also lists the APK's SHA-256.
 
 These are all the permissions it asks for.
 
 | Permission | Used for |
 |---|---|
-| Internet | Check and download new versions from GitHub; connect to wireless debugging on the phone |
+| Internet | Optional GitHub version checks and local wireless debugging |
 | Network and Wi-Fi state | Check the Wi-Fi connection |
 | Wi-Fi multicast | Find the wireless debugging address on the phone |
-| Notifications, full-screen notifications | Keep the pairing code notification at the top |
+| Notifications | Pairing input and results |
 | Foreground service | Keep the app running while you enter the code and apply |
-| Install packages, update without asking | Install new versions from GitHub. Asks only the first time |
-| Wake lock, boot completed | Schedule the daily update check |
 
-It doesn't ask for contacts, location, photos or files, phone, camera, or microphone. DunDun stays under Paired devices in wireless debugging; remove it if you won't apply or restore again.
+The app uses the authorized shell to read active SIM information and data profiles. DunDun stays under Paired devices in wireless debugging; remove it if you won't apply or restore again.
 
 ## FAQ
 
@@ -135,7 +133,7 @@ The tests cover failed APN edits, repeated edits, and partial restore failures. 
 
 1. The app pairs and connects to the phone's wireless debugging with [libadb-android](https://github.com/MuntashirAkon/libadb-android).
 2. From that shell it starts its own worker (`ApnBroker`) with `am instrument --no-restart`.
-3. The worker borrows the shell's `WRITE_APN_SETTINGS` permission (`adoptShellPermissionIdentity`), records the original type before editing an unambiguously identified internet APN.
+3. The worker temporarily adopts WRITE_APN_SETTINGS and READ_PRIVILEGED_PHONE_STATE. It records the original row, subscription and verified edit state. Diagnostics read filtered current profile and upstream output without storing or uploading raw dumps.
 4. It checks that wireless debugging was turned off after the operation.
 
 Restore compares the APN identity and type with the saved record. Verified changes are removed from the recovery record.
@@ -146,7 +144,7 @@ Restore compares the APN identity and type with the saved record. Verified chang
 JAVA_HOME=/path/to/jdk-17-or-later ./gradlew :app:assembleRelease
 ```
 
-The APK is at `app/build/outputs/apk/release/app-release.apk`. To sign with your own key, put a `keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`) in the repo root. Without it the debug key is used.
+Release builds require a signing configuration in `keystore.properties`. Use `:app:assembleDebug` for development. The signed artifact is `app/build/outputs/apk/release/app-release.apk`.
 
 ## Thanks
 
