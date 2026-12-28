@@ -14,7 +14,7 @@ The name comes from `dun`, the APN type it adds.
 
 The per-SIM result screenshot uses sample data.
 
-## 1.6.0-rc4 release candidate
+## 1.6.0
 
 - Start hotspot setup checks the active data SIM, applies the APN change and reads the system profile and tethering route. A read-only option is also available.
 - For Samsung Android 16+ on SKT (45005), the app can create and select a separate APN when the preferred address is `5g.sktelecom.com` with `default,supl,rcs` and optional `dun`. This follows a [Fold8 field report](https://github.com/naijun0403/DunUnlocker/issues/15#issuecomment-6607856704). It stops if carrier identity, protocols, custom fields or duplicate checks make creation unsafe.
@@ -22,11 +22,11 @@ The per-SIM result screenshot uses sample data.
 - Hotspot data may still count on SKT Galaxy Z Fold8. Carrier limits and terms apply.
 - Live route checks require concurrent wireless debugging and tethering. A Wi-Fi upstream cannot establish cellular usage.
 
-The screenshots below show an older release. Stable 1.5.2 attempts to apply changes to all active SIMs on first pairing.
+The screenshots below show an older release.
 
 ## Install
 
-Installation requires Android 13 or newer. This candidate enables checks and changes on Android 14 and up, subject to device and carrier support. Update in place to retain recovery records.
+Version 1.6.0 requires Android 14 or newer. On Android 13, keep your current version. Update in place to retain recovery records.
 
 ## How to use
 
@@ -117,7 +117,7 @@ That depends on your carrier and plan. Check internet access on the connected de
 NetShare shares the connection through a proxy, so you set up a proxy on the laptop and some programs can't log in. DunDun only changes the phone's APN and you use the normal hotspot, with nothing to set up on the laptop.
 
 **Only on Galaxy?**
-The app installs on Android 13 and later. Devices and carriers can restrict APN changes.
+The app installs on Android 14 and later. Devices and carriers can restrict APN changes.
 
 **What about One UI or carrier updates?**
 Check the current APN in Settings after an update. DunDun shows the result recorded at the time of the last operation.

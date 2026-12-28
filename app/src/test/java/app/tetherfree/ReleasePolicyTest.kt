@@ -6,7 +6,9 @@ import java.net.URI
 
 class ReleasePolicyTest {
     @Test fun compareNumericVersionsAndGraduateCandidates() {
-        assertTrue(ReleasePolicy.newer("1.6.0", "1.6.0-rc3"))
+        for (installed in listOf("1.5.2", "1.6.0-rc3", "1.6.0-rc4")) {
+            assertTrue(ReleasePolicy.newer("1.6.0", installed))
+        }
         assertTrue(ReleasePolicy.newer("1.10.0", "1.9.9"))
         assertFalse(ReleasePolicy.newer("1.5.2", "1.6.0-rc3"))
         assertFalse(ReleasePolicy.newer("1.6.0", "1.6.0"))

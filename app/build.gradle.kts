@@ -12,11 +12,11 @@ android {
 
     defaultConfig {
         applicationId = "app.tetherfree"
-        // am instrument --no-restart 는 안드로이드 13부터 있다.
-        minSdk = 33
+        // APN 작업을 지원하지 않는 Android 13 기기에서는 기존 버전을 유지한다.
+        minSdk = 34
         targetSdk = 36
-        versionCode = 17
-        versionName = "1.6.0-rc4"
+        versionCode = 18
+        versionName = "1.6.0"
         // 삼성 갤럭시는 모두 arm64 다.
         ndk { abiFilters += "arm64-v8a" }
     }
