@@ -15,8 +15,8 @@ android {
         // APN 작업을 지원하지 않는 Android 13 기기에서는 기존 버전을 유지한다.
         minSdk = 34
         targetSdk = 36
-        versionCode = 20
-        versionName = "1.6.2"
+        versionCode = 21
+        versionName = "1.6.3"
         // 삼성 갤럭시는 모두 arm64 다.
         ndk { abiFilters += "arm64-v8a" }
     }
