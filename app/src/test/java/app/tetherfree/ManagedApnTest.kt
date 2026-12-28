@@ -6,6 +6,8 @@ import org.junit.Test
 class ManagedApnTest {
     private val source = ApnRow(1, "original", "default,supl,rcs", 0)
     private val target = ApnRow(2, "created", SKT_TYPES, 4)
+    private val skt = mapOf("apn" to SKT_5G, "numeric" to "45005", "carrier_enabled" to "1",
+        "mcc" to "450", "mnc" to "05", "protocol" to "IPV4V6", "roaming_protocol" to "IP")
     private val journal = object : ManagedJournal { override var record: ManagedRecord? = null }
     private val rows = object : ManagedRows {
         var active = 10
@@ -16,7 +18,16 @@ class ManagedApnTest {
         var switchDuringApply = false
         var failAfterSelect = false
         var originalOk = true
+        var stored: ApnRow? = null
+        var storedValues = skt
+        var simValues = skt
+        var sharedWithKt = false
+        override fun sourceFor(sub: Int, selected: ApnRow): ApnRow {
+            assertEquals(10, sub)
+            return sktSource(selected, selected, stored ?: selected, simValues::get, storedValues::get)
+        }
         override fun checkOwner(record: ManagedRecord, applying: Boolean) {
+            check(!sharedWithKt && (stored == null || stored == record.original))
             check(originalOk && record.original.id == 1L && (!applying || active == record.sub))
         }
         override fun preferredId(sub: Int) = preferred
@@ -55,6 +66,44 @@ class ManagedApnTest {
         assertEquals(target, apply(target))
         assertEquals(1, rows.inserted)
         ManagedApn(rows, journal).restore()
+        assertRestored()
+    }
+
+    @Test fun fold8UsesStoredOriginalEvenIfSimListOmitsDunOrHasDifferentMetadata() {
+        rows.stored = source.copy(identity = "storage", type = SKT_TYPES, edited = 4)
+        rows.simValues = skt + ("sub_id" to "10")
+        rows.storedValues = skt + ("sub_id" to "-1")
+        assertNotEquals(source, rows.stored) // 1.6.0 rejected this pair at checkOwner.
+        assertEquals(target, apply())
+        assertEquals(rows.stored, journal.record?.original)
+        assertEquals(2L, rows.preferred)
+        assertEquals(target, apply(target))
+        assertEquals(1, rows.inserted)
+        ManagedApn(rows, journal).restore()
+        assertRestored()
+    }
+
+    @Test fun missingOrChangedRecordsAreNotReconciled() {
+        for ((sim, stored) in listOf(null to source, source to null, source.copy(identity = "changed") to source,
+                source to source.copy(id = 2), source to source.copy(type = "default,supl,rcs,mms"))) {
+            assertThrows(ApnPrecondition::class.java) { sktSource(source, sim, stored, skt::get, skt::get) }
+        }
+    }
+
+    @Test fun realProfileMismatchOrSharedSimStopsBeforeInsert() {
+        for (change in listOf("numeric" to "45008", "mnc" to "08", "apn" to "internet",
+                "carrier_enabled" to "0", "protocol" to "IP", "roaming_protocol" to "IPV6",
+                "proxy" to "custom", "user" to "custom", "mvno_type" to "spn")) {
+            rows.storedValues = skt + change
+            assertThrows(ApnPrecondition::class.java) { apply() }
+            rows.storedValues = skt
+            rows.simValues = skt + change
+            assertThrows(ApnPrecondition::class.java) { apply() }
+            rows.simValues = skt
+        }
+        rows.sharedWithKt = true
+        assertThrows(IllegalStateException::class.java) { apply() }
+        assertEquals(0, rows.inserted)
         assertRestored()
     }
 

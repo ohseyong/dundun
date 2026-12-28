@@ -14,6 +14,30 @@ internal fun supportedSource(type: String?): Boolean {
         list.toSet() - "dun" == setOf("default", "supl", "rcs")
 }
 
+// A SIM list is a carrier-filtered view. Its metadata (and on One UI, the
+// presence of dun) can differ from the stored row. Compare each view with
+// itself over time and only join the two on an unambiguous SKT profile.
+internal fun sktSource(
+    selected: ApnRow, sim: ApnRow?, stored: ApnRow?,
+    simValue: (String) -> String?, storedValue: (String) -> String?,
+): ApnRow {
+    if (sim == null || stored == null) throw ApnPrecondition(R.string.source_unavailable)
+    if (sim != selected || stored.id != selected.id) throw ApnPrecondition(R.string.owner_record)
+    if (storedValue("numeric") != "45005") throw ApnPrecondition(R.string.source_network)
+    for (value in listOf(simValue, storedValue)) {
+        if (value("apn") != SKT_5G || value("numeric").orEmpty() !in setOf("", "45005") ||
+            value("mcc").orEmpty() !in setOf("", "450") || value("mnc").orEmpty() !in setOf("", "05") ||
+            value("carrier_enabled") != "1") throw ApnPrecondition(R.string.source_network)
+        if (value("protocol") != "IPV4V6" || value("roaming_protocol") !in setOf("IP", "IPV6", "IPV4V6"))
+            throw ApnPrecondition(R.string.source_protocol)
+        if (listOf("mvno_type", "user", "password", "proxy", "port", "mmsc", "mmsproxy", "mmsport")
+                .any { !value(it).isNullOrEmpty() }) throw ApnPrecondition(R.string.source_custom)
+    }
+    if (simValue("roaming_protocol") != storedValue("roaming_protocol") ||
+        !supportedSource(sim.type) || !supportedSource(stored.type)) throw ApnPrecondition(R.string.separate_source)
+    return stored
+}
+
 internal data class ManagedRecord(
     val sub: Int, val carrier: Int, val original: ApnRow, val name: String,
     val created: ApnRow? = null,
@@ -24,6 +48,7 @@ internal interface ManagedJournal {
 }
 
 internal interface ManagedRows {
+    fun sourceFor(sub: Int, selected: ApnRow): ApnRow
     fun checkOwner(record: ManagedRecord, applying: Boolean)
     fun preferredId(sub: Int): Long?
     fun setPreferred(sub: Int, id: Long?)
@@ -44,7 +69,9 @@ internal class ManagedApn(private val rows: ManagedRows, private val journal: Ma
             return verify(existing)
         }
         check(carrier >= 0 && supportedSource(selected.type))
-        val pending = ManagedRecord(sub, carrier, selected, "DunDun-${UUID.randomUUID()}")
+        val original = rows.sourceFor(sub, selected)
+        check(original.id == selected.id && supportedSource(original.type))
+        val pending = ManagedRecord(sub, carrier, original, "DunDun-${UUID.randomUUID()}")
         rows.checkOwner(pending, true)
         check(rows.preferredId(sub) == selected.id)
         journal.record = pending

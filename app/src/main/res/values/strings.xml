@@ -206,7 +206,11 @@
     <string name="owner_shared">Both SIMs use this profile. No changes made.</string>
     <string name="owner_switched">The mobile data SIM changed. Choose a SIM and retry.</string>
     <string name="owner_missing">Could not find the default internet settings for this SIM. Check the selection in SIM settings.</string>
-    <string name="owner_record">The phone and SIM returned different settings. No changes made.</string>
+    <string name="owner_record">The preferred APN changed during setup. Retry to load the current settings.</string>
+    <string name="source_unavailable">Could not read the original APN. No changes made.</string>
+    <string name="source_network">Could not verify an enabled SKT 5G APN.</string>
+    <string name="source_protocol">The current internet or roaming protocol is unsupported.</string>
+    <string name="source_custom">The APN has custom settings such as credentials or a proxy. No changes made.</string>
     <string name="check_hint">Your phone settings were not changed.</string>
     <string name="result_saved">Your phone has not applied the saved settings yet.</string>
     <string name="result_unknown">Settings saved. Could not confirm whether the phone applied them.</string>

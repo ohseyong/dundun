@@ -40,7 +40,7 @@ internal fun PreviewCard(
     val context = LocalContext.current
     val active = check.sims.singleOrNull { it.data }
     val issue = check.problem
-    val simIssue = issue in setOf(R.string.separate_owner, R.string.owner_record, R.string.owner_switched,
+    val simIssue = issue in setOf(R.string.separate_owner, R.string.owner_switched,
         R.string.owner_missing, R.string.owner_shared, R.string.shared_block, R.string.broker_other_sim_unreadable)
     var details by rememberSaveable(check.time) { mutableStateOf(false) }
 
@@ -48,7 +48,11 @@ internal fun PreviewCard(
         active?.let { Status(stringResource(R.string.active_sim, it.label()), false) }
         when {
             issue != null -> {
-                if (simIssue) {
+                if (issue == R.string.owner_record || issue == R.string.source_unavailable) {
+                    Heading(stringResource(R.string.sim_unchanged))
+                    Text(stringResource(issue))
+                    Primary(stringResource(R.string.retry_auto), retry)
+                } else if (simIssue) {
                     Heading(stringResource(R.string.sim_unchanged))
                     Text(stringResource(issue))
                     Primary(stringResource(R.string.sim_settings)) { Sys.openSims(context) }

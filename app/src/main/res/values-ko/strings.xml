@@ -206,7 +206,11 @@
     <string name="owner_shared">두 유심이 같은 인터넷 설정을 사용하고 있어요. 한 회선만 따로 바꿀 수 없어요.</string>
     <string name="owner_switched">설정 도중 모바일 데이터 회선이 바뀌었어요. 사용할 회선을 선택한 뒤 다시 시도하세요.</string>
     <string name="owner_missing">이 회선의 기본 인터넷 설정을 찾지 못했어요. 모바일 데이터에 사용할 유심을 선택하세요.</string>
-    <string name="owner_record">휴대폰과 유심에서 읽은 인터넷 설정이 서로 달라요. 모바일 데이터 회선을 확인한 뒤 다시 시도하세요.</string>
+    <string name="owner_record">확인하는 동안 기본 APN이 바뀌어 설정을 멈췄어요. 다시 시도하면 최신 설정을 읽어 와요.</string>
+    <string name="source_unavailable">기본 APN의 원본을 읽을 수 없어 변경하지 않았어요.</string>
+    <string name="source_network">기본 APN이 사용 가능한 SKT 5G 설정인지 확인할 수 없어요.</string>
+    <string name="source_protocol">현재 APN의 인터넷 또는 로밍 프로토콜을 그대로 사용할 수 없어요.</string>
+    <string name="source_custom">기본 APN에 별도 인증이나 프록시 등의 설정이 있어 그대로 뒀어요.</string>
     <string name="check_hint">설정은 바꾸지 않았어요.</string>
     <string name="result_saved">저장한 설정이 아직 반영되지 않았어요.</string>
     <string name="result_unknown">휴대폰에 반영됐는지는 확인할 수 없어요.</string>

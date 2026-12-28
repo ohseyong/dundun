@@ -14,7 +14,9 @@ The name comes from `dun`, the APN type it adds.
 
 The per-SIM result screenshot uses sample data.
 
-## 1.6.0
+## 1.6.1
+
+SKT 5G setup checks the SIM list and stored APN separately. The two views can display the same profile differently. Setup stops if the original record changes or another SIM shares the profile.
 
 - Start hotspot setup checks the active data SIM, applies the APN change and reads the system profile and tethering route. A read-only option is also available.
 - For Samsung Android 16+ on SKT (45005), the app can create and select a separate APN when the preferred address is `5g.sktelecom.com` with `default,supl,rcs` and optional `dun`. This follows a [Fold8 field report](https://github.com/naijun0403/DunUnlocker/issues/15#issuecomment-6607856704). It stops if carrier identity, protocols, custom fields or duplicate checks make creation unsafe.
