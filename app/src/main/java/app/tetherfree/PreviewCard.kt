@@ -2,10 +2,12 @@ package app.tetherfree
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -26,12 +28,6 @@ private fun routeText(route: Route?) = when (route) {
     else -> R.string.route_unknown
 }
 
-internal fun profileSummary(profile: Profile?) = when (profile) {
-    Profile.PRESENT -> R.string.result_active
-    Profile.ABSENT -> R.string.result_saved
-    else -> R.string.result_unknown
-}
-
 @Composable
 internal fun PreviewCard(
     check: Work.Inspected, saved: Map<String, String>, allow: Boolean,
@@ -45,7 +41,10 @@ internal fun PreviewCard(
     var details by rememberSaveable(check.time) { mutableStateOf(false) }
 
     Panel {
-        active?.let { Status(stringResource(R.string.active_sim, it.label()), false) }
+        active?.let {
+            val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(check.time))
+            Hint(stringResource(R.string.status_checked, it.label(), time))
+        }
         when {
             issue != null -> {
                 if (issue == R.string.owner_record || issue == R.string.source_unavailable) {
@@ -63,21 +62,30 @@ internal fun PreviewCard(
                     Primary(stringResource(R.string.retry_check), inspect)
                 }
             }
-            check.outcome != null -> {
-                Heading(stringResource(check.outcome))
-                Text(stringResource(profileSummary(check.network?.profile)))
-                Hint(stringResource(R.string.next_hotspot))
-                Primary(stringResource(R.string.done_hotspot)) { Sys.openHotspot(context) }
+            active == null -> {
+                Heading(stringResource(R.string.check_failed))
+                ErrorText(stringResource(R.string.inspect_no_data_sim))
+                Primary(stringResource(R.string.sim_settings)) { Sys.openSims(context) }
             }
             else -> {
-                Heading(stringResource(R.string.inspect_title))
-                if (active == null) {
-                    ErrorText(stringResource(R.string.inspect_no_data_sim))
-                    Primary(stringResource(R.string.sim_settings)) { Sys.openSims(context) }
-                } else {
-                    Text(stringResource(routeText(check.network?.route)))
-                    Hint(stringResource(R.string.check_hint))
-                    Primary(stringResource(R.string.done_hotspot)) { Sys.openHotspot(context) }
+                val status = check.hotspotStatus()
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(if (status.configured) Icons.Rounded.CheckCircle else Icons.Rounded.Info,
+                        contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+                    Heading(stringResource(status.title))
+                }
+                Text(stringResource(status.body))
+                if (status.configured) Hint(stringResource(R.string.usage_check))
+                when {
+                    status.openHotspot -> {
+                        Primary(stringResource(R.string.done_hotspot)) { Sys.openHotspot(context) }
+                        Secondary(stringResource(R.string.check_bypass_again), inspect)
+                    }
+                    status == HotspotStatus.OFF && !active.blocked && !active.shared -> {
+                        Primary(stringResource(R.string.auto_button), retry)
+                        Secondary(stringResource(R.string.check_bypass_again), inspect)
+                    }
+                    else -> Primary(stringResource(R.string.check_bypass_again), inspect)
                 }
             }
         }
@@ -122,7 +130,8 @@ private fun SimDetails(sim: SimPreview, check: Work.Inspected, saved: Map<String
             else -> R.string.profile_unknown
         }))
         if (supportsDun(type) && check.network?.profile == Profile.ABSENT) ErrorText(stringResource(R.string.profile_mismatch))
-        if (check.outcome != null || check.problem != null) Text(stringResource(routeText(check.network?.route)))
+        Text(stringResource(routeText(check.network?.route)))
+        check.outcome?.let { Hint(stringResource(it)) }
     }
     if (sim.separate) Hint(stringResource(R.string.separate_hint))
     val key = sim.sub.toString()

@@ -14,11 +14,13 @@ The name comes from `dun`, the APN type it adds.
 
 The per-SIM result screenshot uses sample data.
 
-## 1.6.1
+## 1.6.2
+
+**Hotspot bypass configured** means the phone applied the settings. **Hotspot bypass connection verified** also requires an observed hotspot connection on the same mobile APN at check time. Check usage in your carrier app.
 
 SKT 5G setup checks the SIM list and stored APN separately. The two views can display the same profile differently. Setup stops if the original record changes or another SIM shares the profile.
 
-- Start hotspot setup checks the active data SIM, applies the APN change and reads the system profile and tethering route. A read-only option is also available.
+- Set up hotspot bypass checks the active data SIM, applies the APN change and reads the system profile and tethering route. A read-only option is also available.
 - For Samsung Android 16+ on SKT (45005), the app can create and select a separate APN when the preferred address is `5g.sktelecom.com` with `default,supl,rcs` and optional `dun`. This follows a [Fold8 field report](https://github.com/naijun0403/DunUnlocker/issues/15#issuecomment-6607856704). It stops if carrier identity, protocols, custom fields or duplicate checks make creation unsafe.
 - Stored types, the system preferred profile and live upstream are separate observations. Missing or ambiguous data stays unknown.
 - Hotspot data may still count on SKT Galaxy Z Fold8. Carrier limits and terms apply.
@@ -33,10 +35,10 @@ Version 1.6.0 requires Android 14 or newer. On Android 13, keep your current ver
 ## How to use
 
 1. The app shows the next required step. Enable Developer options by tapping Build number seven times in About phone. Connect to Wi-Fi.
-2. Tap [Pair and set up hotspot] and allow notifications. Enable Wireless debugging and tap its label. Open “Pair device with pairing code” and keep it open. Enter the six digits in the DunDun notification. You can also choose to pair and check only.
-3. If already paired, tap [Start hotspot setup]. With notifications enabled, turn on Wireless debugging within two minutes to start automatically. Cancel from the notification while waiting. Otherwise return to the app after enabling debugging. The app turns debugging off at the end, which may disconnect other sessions.
+2. Tap [Pair and set up bypass] and allow notifications. Enable Wireless debugging and tap its label. Open “Pair device with pairing code” and keep it open. Enter the six digits in the DunDun notification. You can also choose to pair and check only.
+3. If already paired, tap [Set up hotspot bypass]. With notifications enabled, turn on Wireless debugging within two minutes to start automatically. Cancel from the notification while waiting. Otherwise return to the app after enabling debugging. The app turns debugging off at the end, which may disconnect other sessions.
 
-Tap [Check current settings only] for current status. Use [Show SIM details] on the result or [Show previous settings] on Home. Restore previous settings switches back to the previous APN and removes the new entry only if its identity and contents match the creation record. It also checks and restores earlier edits.
+Tap [Check bypass status] for current status. Use [Show SIM details] on the result or [Show previous settings] on Home. Restore previous settings switches back to the previous APN and removes the new entry only if its identity and contents match the creation record. It also checks and restores earlier edits.
 
 <details>
 <summary>Step-by-step screenshots (11)</summary>

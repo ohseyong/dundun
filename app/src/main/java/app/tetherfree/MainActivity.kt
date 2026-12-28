@@ -234,7 +234,7 @@ private fun Home(tick: Int, requests: SetupRequests) {
                                 if (paired || store.canRestore || store.simResults.isNotEmpty()) {
                                     Section(stringResource(R.string.shortcuts))
                                     Card {
-                                        if (current == null || current.problem != null || current.sims.none { it.data }) {
+                                        if (current == null || current.problem != null || !current.hotspotStatus().openHotspot) {
                                             MenuItem(stringResource(R.string.done_hotspot)) { Sys.openHotspot(context) }
                                             Divider()
                                         }

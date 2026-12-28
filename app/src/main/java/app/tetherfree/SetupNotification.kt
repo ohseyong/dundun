@@ -11,9 +11,11 @@ internal fun resultNotification(context: Context, builder: Notification.Builder,
             else -> R.string.applied_notice to getString(R.string.done_body)
         }
         is Work.Failed -> result.title to result.message
-        is Work.Inspected -> if (result.problem != null) R.string.result_failed to getString(result.problem)
-        else if (result.outcome == null) R.string.inspect_title to getString(R.string.check_hint)
-        else result.outcome to getString(profileSummary(result.network?.profile))
+        is Work.Inspected -> when {
+            result.problem != null -> R.string.result_failed to getString(result.problem)
+            result.sims.singleOrNull { it.data } == null -> R.string.check_failed to getString(R.string.inspect_no_data_sim)
+            else -> result.hotspotStatus().let { it.title to getString(it.body) }
+        }
         Work.Cancelled -> R.string.notif_cancel to ""
         else -> R.string.app_name to ""
     }
