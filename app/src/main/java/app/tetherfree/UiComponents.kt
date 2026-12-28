@@ -9,11 +9,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
@@ -25,19 +32,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-internal fun TopBar(title: String, home: Boolean, action: () -> Unit) {
+internal fun TopBar(title: String, onBack: (() -> Unit)?, onSettings: (() -> Unit)?) {
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (home) {
+        if (onBack == null) {
             Box(Modifier.size(36.dp).background(Color(0xFF315FE3), RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
                 Icon(painterResource(R.drawable.ic_notify), null, tint = Color.White, modifier = Modifier.size(26.dp))
             }
             Spacer(Modifier.width(10.dp))
-        } else IconButton(onClick = action) {
+        } else IconButton(onClick = onBack) {
             Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.go_back))
         }
         Text(title, Modifier.weight(1f), fontSize = 23.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
-        if (home) IconButton(onClick = action) {
+        if (onSettings != null) IconButton(onClick = onSettings) {
             Icon(Icons.Rounded.Settings, stringResource(R.string.app_settings), tint = colors.onSurface)
         }
     }
@@ -101,14 +108,27 @@ internal fun Instruction(index: Int, text: String) {
 }
 
 @Composable
-internal fun MenuItem(text: String, icon: ImageVector? = null, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+internal fun MenuItem(text: String, icon: ImageVector? = null, expanded: Boolean? = null, onClick: () -> Unit) {
+    val anchor = remember { BringIntoViewRequester() }
+    val density = LocalDensity.current
+    LaunchedEffect(expanded) {
+        if (expanded == true) {
+            // Keep the toggle and the start of the expanded content together on short displays.
+            androidx.compose.runtime.withFrameNanos { }
+            anchor.bringIntoView(Rect(0f, 0f, 1f, with(density) { 264.dp.toPx() }))
+        }
+    }
+    Row(Modifier.fillMaxWidth().bringIntoViewRequester(anchor).clickable(role = Role.Button, onClick = onClick)
         .heightIn(min = 56.dp).padding(horizontal = 18.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon == null) Icon(painterResource(R.drawable.ic_notify), null, tint = MaterialTheme.colorScheme.primary)
         else Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
         Text(text, Modifier.weight(1f), fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium)
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(when (expanded) {
+            true -> Icons.Rounded.KeyboardArrowUp
+            false -> Icons.Rounded.KeyboardArrowDown
+            null -> Icons.AutoMirrored.Rounded.KeyboardArrowRight
+        }, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

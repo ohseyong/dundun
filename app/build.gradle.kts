@@ -15,8 +15,8 @@ android {
         // am instrument --no-restart 는 안드로이드 13부터 있다.
         minSdk = 33
         targetSdk = 36
-        versionCode = 16
-        versionName = "1.6.0-rc3"
+        versionCode = 17
+        versionName = "1.6.0-rc4"
         // 삼성 갤럭시는 모두 arm64 다.
         ndk { abiFilters += "arm64-v8a" }
     }

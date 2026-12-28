@@ -158,6 +158,7 @@ class AdbService : Service() {
     private fun connectAndRun(op: Operation) {
         val store = Store(this)
         var adb: AdbManager? = null
+        val failureTitle = if (op == Operation.Inspect) R.string.check_failed else R.string.result_failed
         val finished = try {
             WorkState.set(Work.Busy(R.string.busy_connecting))
             val client = AdbManager.get(this).also { adb = it }
@@ -165,10 +166,10 @@ class AdbService : Service() {
 
             executeApnOperation(client, op)
         } catch (error: AdbConnectionError) {
-            Work.Failed(error.message.orEmpty())
+            Work.Failed(error.message.orEmpty(), failureTitle)
         } catch (error: Exception) {
             Log.e(TAG, "APN operation failed")
-            Work.Failed(getString(R.string.err_apply_failed))
+            Work.Failed(getString(if (op == Operation.Inspect) R.string.broker_read_failed else R.string.err_apply_failed), failureTitle)
         } finally {
             adb?.let(::closeDebugging)
         }
@@ -186,6 +187,8 @@ class AdbService : Service() {
         val request = BrokerRequest(op)
         request.execute(client, packageName)
         val failure = request.error.takeUnless { request.complete }
+        if (failure == R.string.inspect_no_data_sim && request.preview?.any { it.data } != true)
+            return Work.Failed(getString(R.string.choose_sim), R.string.no_data_sim, openSims = true)
         if (failure != null && (op != Operation.Auto || request.preview?.count { it.data } != 1))
             throw AdbConnectionError(getString(failure))
         if (op != Operation.Inspect && op != Operation.Auto) return Work.Done(op == Operation.Restore)

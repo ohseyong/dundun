@@ -41,6 +41,11 @@ object Sys {
     fun openWirelessDebugging(context: Context) = launch(context,
         settingsAt(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS, "toggle_adb_wireless"))
 
+    fun openSims(context: Context) {
+        if (!launch(context, Intent("android.settings.MANAGE_ALL_SIM_PROFILES_SETTINGS")))
+            launch(context, Intent(Settings.ACTION_WIRELESS_SETTINGS))
+    }
+
     fun openApns(context: Context, sub: Int = -1) {
         val intent = Intent(Settings.ACTION_APN_SETTINGS)
         if (sub >= 0) intent.putExtra(android.telephony.SubscriptionManager.EXTRA_SUBSCRIPTION_INDEX, sub)

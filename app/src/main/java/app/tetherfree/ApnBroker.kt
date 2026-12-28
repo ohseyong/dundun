@@ -8,7 +8,7 @@ import android.telephony.SubscriptionManager
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 
-internal class SeparatePrecondition(val messageId: Int) : IllegalStateException()
+internal class ApnPrecondition(val messageId: Int) : IllegalStateException()
 
 internal data class SimPreview(
     val sub: Int, val slot: Int, val carrier: String, val data: Boolean,
@@ -166,7 +166,7 @@ class ApnBroker : Instrumentation() {
                 Operation.Restore -> {
                     request.error = R.string.broker_restore_incomplete
                     managed.restore()
-                    val active = activeSims().map { it.subscriptionId }
+                    val active = activeSims().map { it.subscriptionId }.also { check(it.isNotEmpty()) }
                     if (store.legacyResult.isNotEmpty()) LegacyApnRestore(rows).restore(store.legacyResult, active)
                     check(recovery.restore { record ->
                         val owners = active.filter { rows.belongsTo(it, record.original.id) }
@@ -176,8 +176,8 @@ class ApnBroker : Instrumentation() {
                 }
             }
             request.complete = true
-        } catch (failure: SeparatePrecondition) {
-            request.error = failure.messageId
+        } catch (failure: ApnPrecondition) {
+            if (request.error != R.string.separate_pending) request.error = failure.messageId
         } catch (_: SecurityException) {
             request.error = R.string.broker_write_denied
         } catch (_: Exception) {
@@ -195,11 +195,12 @@ class ApnBroker : Instrumentation() {
 
     private fun activeSims() = targetContext.getSystemService(SubscriptionManager::class.java)
         .activeSubscriptionInfoList.orEmpty().filter { it.simSlotIndex >= 0 }
-        .sortedBy { it.simSlotIndex }.distinctBy { it.subscriptionId }.also { check(it.isNotEmpty()) }
+        .sortedBy { it.simSlotIndex }.distinctBy { it.subscriptionId }
 
     private fun preview(rows: TelephonyApns): List<SimPreview> {
         val sub = SubscriptionManager.getActiveDataSubscriptionId()
         val sims = activeSims()
+        if (sims.isEmpty()) throw ApnPrecondition(R.string.inspect_no_data_sim)
         val matches = sims.associate { sim ->
             sim.subscriptionId to runCatching { rows.current(sim.subscriptionId) }.getOrNull()
         }

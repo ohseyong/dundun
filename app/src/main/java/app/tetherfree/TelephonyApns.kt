@@ -72,23 +72,29 @@ internal class TelephonyApns(private val context: Context) : ApnRows, ManagedRow
         context.getSystemService(TelephonyManager::class.java).createForSubscriptionId(sub)
 
     override fun checkOwner(record: ManagedRecord, applying: Boolean) {
+        // Only describe pre-insert failures as unchanged. Keep recovery errors intact.
+        fun verify(condition: Boolean, message: Int) {
+            if (!condition && applying && record.created == null) throw ApnPrecondition(message)
+            check(condition)
+        }
         val sim = phone(record.sub)
-        check(sim.simOperator == "45005" && sim.simSpecificCarrierId == record.carrier)
+        verify(sim.simOperator == "45005" && sim.simSpecificCarrierId == record.carrier, R.string.owner_switched)
         val active = context.getSystemService(SubscriptionManager::class.java)
             .activeSubscriptionInfoList.orEmpty().map { it.subscriptionId }
-        check(record.sub in active && read(record.original.id) == record.original)
+        verify(record.sub in active, R.string.owner_switched)
+        verify(read(record.original.id) == record.original, R.string.owner_record)
         val owned = forSub(record.sub).map { it.getAsLong("_id") }
-        check(record.original.id in owned)
+        verify(record.original.id in owned, R.string.owner_missing)
         val target = record.created?.id
         if (applying && target != null) check(target in owned)
         for (other in active.filter { it != record.sub }) {
-            check(forSub(other).none {
+            verify(forSub(other).none {
                 val id = it.getAsLong("_id")
                 id == record.original.id || id == target
-            })
+            }, R.string.owner_shared)
             if (target != null) check(preferredId(other) != target)
         }
-        if (applying) check(SubscriptionManager.getActiveDataSubscriptionId() == record.sub)
+        if (applying) verify(SubscriptionManager.getActiveDataSubscriptionId() == record.sub, R.string.owner_switched)
     }
 
     override fun insertSeparate(record: ManagedRecord): Long {
@@ -98,13 +104,13 @@ internal class TelephonyApns(private val context: Context) : ApnRows, ManagedRow
         val custom = listOf("mvno_type", "user", "password", "proxy", "port", "mmsc", "mmsproxy", "mmsport")
             .any { !original.getAsString(it).isNullOrEmpty() }
         if (custom || original.getAsString("numeric") != "45005" || original.getAsString("protocol") != "IPV4V6" ||
-            roaming !in setOf("IP", "IPV6", "IPV4V6")) throw SeparatePrecondition(R.string.separate_source)
+            roaming !in setOf("IP", "IPV6", "IPV4V6")) throw ApnPrecondition(R.string.separate_source)
         // Android may merge a conflicting insert even if it returns no URI. Names and
         // APN types are not unique keys. Reserve the carrier-ID-only entry exclusively.
         val duplicate = query(carriers, "apn=?", arrayOf(SKT_5G)).any {
             it.getAsString("numeric").isNullOrEmpty() || it.getAsString("name") == record.name
         }
-        if (duplicate) throw SeparatePrecondition(R.string.separate_duplicate)
+        if (duplicate) throw ApnPrecondition(R.string.separate_duplicate)
         val values = ContentValues().apply {
             put("name", record.name)
             put("apn", SKT_5G)

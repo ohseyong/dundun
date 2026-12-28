@@ -80,7 +80,9 @@ internal sealed interface Work {
     data class WaitingCode(val ready: Boolean, @param:StringRes val error: Int? = null) : Work
     data class Busy(@param:StringRes val text: Int) : Work
     data class Done(val restored: Boolean, val partial: Boolean = false) : Work
-    data class Failed(val message: String) : Work
+    data class Failed(
+        val message: String, @param:StringRes val title: Int = R.string.result_failed, val openSims: Boolean = false,
+    ) : Work
     data object Cancelled : Work
     data class Inspected(
         val sims: List<SimPreview>, val network: NetworkEvidence?, val time: Long,

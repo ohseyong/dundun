@@ -59,7 +59,7 @@ internal class SetupRequests : ViewModel() {
 }
 
 private enum class Screen(val title: Int) {
-    Home(R.string.app_name), Settings(R.string.app_settings), History(R.string.done_title)
+    Home(R.string.app_name), Settings(R.string.app_settings)
 }
 
 @Composable
@@ -79,13 +79,16 @@ private fun Home(tick: Int, requests: SetupRequests) {
     val wireless = Sys.wirelessDebuggingOn(context)
     val current = work as? Work.Inspected
     var screen by rememberSaveable { mutableStateOf(Screen.Home) }
+    var history by rememberSaveable { mutableStateOf(false) }
     var notice by remember { mutableStateOf<Int?>(null) }
     var confirm by remember(work) { mutableStateOf<SimPreview?>(null) }
     var restore by remember(work) { mutableStateOf(false) }
     var forget by remember { mutableStateOf(false) }
-    BackHandler(screen != Screen.Home || current != null || work is Work.Failed) {
+    val showBack = screen != Screen.Home || current != null || work is Work.Failed
+    fun back() {
         if (screen != Screen.Home) screen = Screen.Home else WorkState.set(Work.Idle)
     }
+    BackHandler(showBack, ::back)
 
     fun dispatch(action: String, sub: Int) {
         if (busy || installing) return
@@ -141,15 +144,16 @@ private fun Home(tick: Int, requests: SetupRequests) {
     UpdateEffects(store, tick, busy)
     val scroll = key(screen) { rememberScrollState() }
     LaunchedEffect(work, screen) {
-        if (screen == Screen.Home && work !is Work.Idle) scroll.scrollTo(0)
+        if (screen == Screen.Home) scroll.scrollTo(0)
+        if (busy) history = false
     }
     BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.TopCenter) {
         val wide = screen == Screen.Home && maxWidth >= 700.dp && LocalDensity.current.fontScale <= 1.35f
         Column(Modifier.widthIn(max = if (wide) 960.dp else 540.dp).fillMaxSize()
             .padding(horizontal = if (wide) 24.dp else 16.dp)) {
-            TopBar(stringResource(screen.title), screen == Screen.Home) {
-                screen = if (screen == Screen.Home) Screen.Settings else Screen.Home
-            }
+            TopBar(stringResource(screen.title),
+                onBack = if (showBack) ::back else null,
+                onSettings = if (screen == Screen.Home) ({ screen = Screen.Settings }) else null)
             Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(top = 12.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 when (screen) {
@@ -162,12 +166,6 @@ private fun Home(tick: Int, requests: SetupRequests) {
                         }
                         AboutSection()
                         RelatedLink()
-                    }
-                    Screen.History -> {
-                        if (store.legacyResult.isNotEmpty() && !store.managed) Hint(stringResource(R.string.broker_restore_legacy_first))
-                        if (store.simResults.isNotEmpty()) ApnResultCard(store.simResults, store.appliedAt)
-                        if (paired && !busy && !installing && store.canRestore)
-                            Secondary(stringResource(R.string.restore_button)) { restore = true }
                     }
                     Screen.Home -> {
                         val actions: @Composable () -> Unit = {
@@ -182,7 +180,7 @@ private fun Home(tick: Int, requests: SetupRequests) {
                                     Status(stringResource(R.string.wait_debug), true)
                                     Hint(stringResource(R.string.wait_debug_detail))
                                     Primary(stringResource(R.string.step2_button)) { Sys.openWirelessDebugging(context) }
-                                    Secondary(stringResource(R.string.notif_cancel)) { AdbService.start(context, AdbService.ACTION_CANCEL) }
+                                    Secondary(stringResource(R.string.cancel_wait)) { AdbService.start(context, AdbService.ACTION_CANCEL) }
                                 }
                                 work is Work.WaitingCode -> PairingWait(work as Work.WaitingCode)
                                 !paired || (current == null && work !is Work.Failed && (!dev || !wifi)) -> {
@@ -190,26 +188,31 @@ private fun Home(tick: Int, requests: SetupRequests) {
                                     SetupGuide(dev, wifi, wireless, ::pair)
                                 }
                                 work is Work.Failed -> Panel {
-                                    ErrorText(stringResource(R.string.result_failed))
-                                    Heading(stringResource(R.string.check_before_retry))
-                                    Text((work as Work.Failed).message)
-                                    if (wireless == false) Hint(stringResource(R.string.debug_return))
-                                    Primary(stringResource(R.string.inspect_button)) { request(AdbService.ACTION_INSPECT) }
-                                    Secondary(stringResource(R.string.retry_setup)) { WorkState.set(Work.Idle) }
+                                    val failure = work as Work.Failed
+                                    Heading(stringResource(failure.title))
+                                    Text(failure.message)
+                                    if (failure.openSims) {
+                                        Primary(stringResource(R.string.sim_settings)) { Sys.openSims(context) }
+                                        Secondary(stringResource(R.string.retry_check)) { request(AdbService.ACTION_INSPECT) }
+                                    } else {
+                                        if (wireless == false) Hint(stringResource(R.string.debug_return))
+                                        Primary(stringResource(R.string.inspect_button)) { request(AdbService.ACTION_INSPECT) }
+                                    }
                                 }
                                 current != null -> {
-                                    PreviewCard(current, store.result, store.legacyResult.isEmpty() && !store.managed) { confirm = it }
-                                    if (current.outcome != null) Primary(stringResource(R.string.done_hotspot)) { Sys.openHotspot(context) }
-                                    Secondary(stringResource(R.string.back_setup)) { WorkState.set(Work.Idle) }
+                                    PreviewCard(current, store.result, store.legacyResult.isEmpty() && !store.managed,
+                                        select = { confirm = it },
+                                        retry = { request(AdbService.ACTION_AUTO) },
+                                        inspect = { request(AdbService.ACTION_INSPECT) })
                                 }
                                 else -> Panel {
                                     if (work is Work.Done) Status(stringResource(if ((work as Work.Done).restored)
                                         R.string.notif_restored_text else R.string.applied_notice), false)
                                     else Status(stringResource(R.string.result_paired), false)
                                     Heading(stringResource(R.string.setup_heading))
+                                    Hint(stringResource(R.string.scope_notice))
                                     if (wireless == false) Text(stringResource(if (canNotify) R.string.debug_auto else R.string.debug_return))
                                     else Hint(stringResource(R.string.debug_ready))
-                                    Hint(stringResource(R.string.scope_notice))
                                     Primary(stringResource(R.string.auto_button)) { request(AdbService.ACTION_AUTO) }
                                     Secondary(stringResource(R.string.inspect_button)) { request(AdbService.ACTION_INSPECT) }
                                 }
@@ -231,19 +234,24 @@ private fun Home(tick: Int, requests: SetupRequests) {
                                 if (paired || store.canRestore || store.simResults.isNotEmpty()) {
                                     Section(stringResource(R.string.shortcuts))
                                     Card {
-                                        if (current?.outcome == null) {
+                                        if (current == null || current.problem != null || current.sims.none { it.data }) {
                                             MenuItem(stringResource(R.string.done_hotspot)) { Sys.openHotspot(context) }
                                             Divider()
                                         }
                                         MenuItem(stringResource(R.string.apn_settings), Icons.Rounded.Settings) { Sys.openApns(context) }
-                                        if (store.simResults.isNotEmpty()) {
-                                            Divider()
-                                            MenuItem(stringResource(R.string.done_title), Icons.AutoMirrored.Rounded.List) { screen = Screen.History }
-                                        }
                                         if (paired && store.canRestore) {
                                             Divider()
                                             MenuItem(stringResource(R.string.restore_button), Icons.Rounded.Refresh) { restore = true }
                                         }
+                                        if (store.simResults.isNotEmpty()) {
+                                            Divider()
+                                            MenuItem(stringResource(if (history) R.string.history_close else R.string.history_open),
+                                                Icons.AutoMirrored.Rounded.List, expanded = history) { history = !history }
+                                        }
+                                    }
+                                    if (history && store.simResults.isNotEmpty()) {
+                                        if (store.legacyResult.isNotEmpty() && !store.managed) Hint(stringResource(R.string.broker_restore_legacy_first))
+                                        ApnResultCard(store.simResults, store.appliedAt)
                                     }
                                 } else if (!dev || !wifi || wide) Panel {
                                     Heading(stringResource(R.string.how_title))
@@ -271,9 +279,9 @@ private fun Home(tick: Int, requests: SetupRequests) {
     if (restore || confirm != null || forget) {
         val target = confirm
         val title = stringResource(when {
-            forget -> R.string.forget_action
-            restore -> R.string.restore_button
-            else -> R.string.step4_button
+            forget -> R.string.dialog_forget
+            restore -> R.string.dialog_restore
+            else -> R.string.dialog_apply
         })
         fun dismiss() { restore = false; confirm = null; forget = false }
         AlertDialog(onDismissRequest = { dismiss() }, title = { Text(title) },
@@ -298,7 +306,11 @@ private fun Home(tick: Int, requests: SetupRequests) {
                     else -> request(AdbService.ACTION_APPLY, target.sub)
                 }
                 dismiss()
-            }) { Text(title) } },
+            }) { Text(stringResource(when {
+                forget -> R.string.forget_confirm
+                restore -> R.string.restore_confirm
+                else -> R.string.step4_button
+            })) } },
             dismissButton = { TextButton(onClick = { dismiss() }) { Text(stringResource(R.string.notif_cancel)) } })
     }
 }
@@ -336,6 +348,6 @@ private fun PairingWait(work: Work.WaitingCode) {
         Hint(stringResource(R.string.pair_notification))
         work.error?.let { ErrorText(stringResource(it)) }
         Primary(stringResource(R.string.step3_reopen)) { Sys.openWirelessDebugging(context) }
-        Secondary(stringResource(R.string.notif_cancel)) { AdbService.start(context, AdbService.ACTION_CANCEL) }
+        Secondary(stringResource(R.string.cancel_wait)) { AdbService.start(context, AdbService.ACTION_CANCEL) }
     }
 }

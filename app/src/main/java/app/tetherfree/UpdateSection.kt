@@ -103,10 +103,10 @@ internal fun AboutSection() {
             text = { androidx.compose.foundation.lazy.LazyColumn {
                 items(text.size) { Text(text[it], style = MaterialTheme.typography.bodySmall) }
             } },
-            confirmButton = { TextButton(onClick = { notices = false }) { Text("OK") } })
+            confirmButton = { TextButton(onClick = { notices = false }) { Text(stringResource(android.R.string.ok)) } })
     }
     Card {
-        MenuItem(stringResource(R.string.open_releases), Icons.Rounded.Share) {
+        MenuItem(stringResource(R.string.open_releases), Icons.Rounded.Refresh) {
             runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Updater.RELEASES))) }
         }
         Divider()
